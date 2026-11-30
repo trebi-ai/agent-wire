@@ -23,6 +23,8 @@ var (
 	deviceCode = regexp.MustCompile(`\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b`)
 	pasteAsk   = regexp.MustCompile(`(?i)(paste|enter).{0,40}(code|token|authorization)`)
 	claudeOAT  = regexp.MustCompile(`sk-ant-oat01-[A-Za-z0-9_-]+`)
+	// Claude setup-token shows a rejected code, then waits for Enter.
+	claudeOAuthErr = regexp.MustCompile(`(?s)OAuth error:\s*(.+?)\s*(?:Press Enter to retry|$)`)
 	// The Codex device code request fails with a 4xx status when the
 	// ChatGPT account has device code login off.
 	codexDeviceOff = regexp.MustCompile(`(?i)device code (login|authorization) is (not enabled|disabled|off)|device code request failed with status 40[0-9]`)
@@ -45,6 +47,9 @@ func ParseLogin(h string, screen []byte) Login {
 	switch h {
 	case "claude":
 		l.Token = claudeOAT.FindString(s)
+		if m := claudeOAuthErr.FindStringSubmatch(s); m != nil {
+			l.Error = strings.Join(strings.Fields(m[1]), " ")
+		}
 	case "codex":
 		switch {
 		case codexDeviceOff.MatchString(s):

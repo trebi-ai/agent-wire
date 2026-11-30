@@ -38,6 +38,8 @@ func TestParseLogin(t *testing.T) {
 		{"codex device", "codex", "To authenticate, visit:\nhttps://auth.openai.com/codex/device\nEnter code: ABCD-EFGH\n",
 			Login{URL: "https://auth.openai.com/codex/device", UserCode: "ABCD-EFGH", AwaitCode: true}},
 		{"claude token", "claude", "Your token: sk-ant-oat01-abcDEF123\n", Login{Token: "sk-ant-oat01-abcDEF123"}},
+		{"claude code rejected", "claude", " ✘ OAuth error: That code wasn't accepted. It may be incomplete, expired,\n   already used, or from an earlier sign-in attempt.\n\n   Press Enter to retry\n",
+			Login{Error: "That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt."}},
 		{"codex device off", "codex", "Error: device code request failed with status 403\n",
 			Login{Error: "Device code login is off for your ChatGPT account.", Hint: "In ChatGPT, open Settings → Security and turn on device code login."}},
 		{"codex error", "codex", "Error logging in with device code: timed out\n", Login{Error: "timed out"}},
