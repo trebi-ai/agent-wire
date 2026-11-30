@@ -23,6 +23,7 @@ var (
 	deviceCode = regexp.MustCompile(`\b([A-Z0-9]{4}-[A-Z0-9]{4,6})\b`)
 	pasteAsk   = regexp.MustCompile(`(?i)(paste|enter).{0,40}(code|token|authorization)`)
 	claudeOAT  = regexp.MustCompile(`sk-ant-oat01-[A-Za-z0-9_-]+`)
+	tokenPart  = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	// Claude setup-token shows a rejected code, then waits for Enter.
 	claudeOAuthErr = regexp.MustCompile(`(?s)OAuth error:\s*(.+?)\s*(?:Press Enter to retry|$)`)
 	// The Codex device code request fails with a 4xx status when the
@@ -46,7 +47,7 @@ func ParseLogin(h string, screen []byte) Login {
 	l.AwaitCode = pasteAsk.MatchString(s)
 	switch h {
 	case "claude":
-		l.Token = claudeOAT.FindString(s)
+		l.Token = claudeToken(s)
 		if m := claudeOAuthErr.FindStringSubmatch(s); m != nil {
 			l.Error = strings.Join(strings.Fields(m[1]), " ")
 		}
@@ -60,4 +61,29 @@ func ParseLogin(h string, screen []byte) Login {
 		}
 	}
 	return l
+}
+
+// claudeToken finds the setup-token token on the screen. Claude breaks a
+// long token over lines, so the token goes on while the next line holds only
+// token text.
+func claudeToken(s string) string {
+	lines := strings.Split(strings.ReplaceAll(s, "\r", ""), "\n")
+	for i, line := range lines {
+		tok := claudeOAT.FindString(line)
+		if tok == "" {
+			continue
+		}
+		if !strings.HasSuffix(strings.TrimRight(line, " "), tok) {
+			return tok
+		}
+		for _, next := range lines[i+1:] {
+			part := strings.TrimSpace(next)
+			if !tokenPart.MatchString(part) {
+				break
+			}
+			tok += part
+		}
+		return tok
+	}
+	return ""
 }
