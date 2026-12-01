@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -436,4 +438,43 @@ func LoginTokenEnv(h Harness) string {
 		return keys[0]
 	}
 	return ""
+}
+
+// tokenCheckTimeout bounds one token check.
+const tokenCheckTimeout = 15 * time.Second
+
+// CheckToken asks the vendor whether token is a usable login of h. It gives
+// AuthOK or AuthExpired, and an error when the vendor gives no clear answer.
+// A harness with no check gives ErrUnsupported. A nil client uses a default.
+func CheckToken(ctx context.Context, client *http.Client, h Harness, token string) (AuthState, error) {
+	if h != Claude {
+		return AuthUnknown, fmt.Errorf("%w: no token check for harness %s", ErrUnsupported, h)
+	}
+	if client == nil {
+		client = &http.Client{Timeout: tokenCheckTimeout}
+	}
+	// Listing the models costs nothing and needs a valid login.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.anthropic.com/v1/models", nil)
+	if err != nil {
+		return AuthUnknown, err
+	}
+	req.Header.Set("anthropic-version", "2023-06-01")
+	if strings.HasPrefix(token, "sk-ant-api") {
+		req.Header.Set("x-api-key", token)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("anthropic-beta", "oauth-2025-04-20")
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return AuthUnknown, err
+	}
+	_ = resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return AuthOK, nil
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return AuthExpired, nil
+	}
+	return AuthUnknown, fmt.Errorf("check the %s token: %s", h, resp.Status)
 }
