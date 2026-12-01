@@ -40,6 +40,8 @@ func TestParseLogin(t *testing.T) {
 		{"claude token", "claude", "Your token: sk-ant-oat01-abcDEF123\n", Login{Token: "sk-ant-oat01-abcDEF123"}},
 		{"claude token broken over lines", "claude", "Your OAuth token (valid for 1 year):\n\nsk-ant-oat01-abc\n  DEF_12-3\n\nStore this token securely.\n",
 			Login{Token: "sk-ant-oat01-abcDEF_12-3"}},
+		{"claude token in raw output", "claude", "\x1b[38;2;1;2;3msk-ant-oat01-abc\x1b[39m\r\r\n\x1b[2C\x1b[38;2;1;2;3mDEF_12-3\x1b[39m\r\r\n\r\r\n\x1b[2CStore",
+			Login{Token: "sk-ant-oat01-abcDEF_12-3"}},
 		{"claude token then text", "claude", "sk-ant-oat01-abc done\nnext\n", Login{Token: "sk-ant-oat01-abc"}},
 		{"claude code rejected", "claude", " ✘ OAuth error: That code wasn't accepted. It may be incomplete, expired,\n   already used, or from an earlier sign-in attempt.\n\n   Press Enter to retry\n",
 			Login{Error: "That code wasn't accepted. It may be incomplete, expired, already used, or from an earlier sign-in attempt."}},

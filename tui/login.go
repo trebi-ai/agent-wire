@@ -24,6 +24,8 @@ var (
 	pasteAsk   = regexp.MustCompile(`(?i)(paste|enter).{0,40}(code|token|authorization)`)
 	claudeOAT  = regexp.MustCompile(`sk-ant-oat01-[A-Za-z0-9_-]+`)
 	tokenPart  = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	// termCodes are the CSI, OSC, and short escape sequences of raw terminal output.
+	termCodes = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[78=>]`)
 	// Claude setup-token shows a rejected code, then waits for Enter.
 	claudeOAuthErr = regexp.MustCompile(`(?s)OAuth error:\s*(.+?)\s*(?:Press Enter to retry|$)`)
 	// The Codex device code request fails with a 4xx status when the
@@ -63,10 +65,11 @@ func ParseLogin(h string, screen []byte) Login {
 	return l
 }
 
-// claudeToken finds the setup-token token on the screen. Claude breaks a
-// long token over lines, so the token goes on while the next line holds only
-// token text.
+// claudeToken finds the setup-token token on the screen or in the raw output
+// of the login. Claude breaks a long token over lines, so the token goes on
+// while the next line holds only token text.
 func claudeToken(s string) string {
+	s = termCodes.ReplaceAllString(s, "")
 	lines := strings.Split(strings.ReplaceAll(s, "\r", ""), "\n")
 	for i, line := range lines {
 		tok := claudeOAT.FindString(line)
