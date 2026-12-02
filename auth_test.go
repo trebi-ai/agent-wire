@@ -303,12 +303,43 @@ func TestParseOpenCodeAuthList(t *testing.T) {
 		{"", nil, AuthMissing, true},
 		{"something else", nil, AuthUnknown, false},
 		{"1 credentials", errors.New("exit 1"), AuthUnknown, false},
+		{`[{"id":"opencode-go","name":"OpenCode Go","connections":[{"type":"credential","id":"c1","method":"key"}]}]`, nil, AuthOK, true},
+		{"warn: slow start\n[]", nil, AuthMissing, true},
 	}
 	for _, c := range cases {
 		got, _, ok := parseOpenCodeAuthList(c.out, c.err)
 		if got != c.want || ok != c.ok {
 			t.Errorf("%q: %s %v, want %s %v", c.out, got, ok, c.want, c.ok)
 		}
+	}
+}
+
+func TestOpenCodeLogins(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "opencode")
+	script := `#!/bin/sh
+[ "$*" = "auth list --standalone --format json" ] || { echo "args: $*" >&2; exit 2; }
+echo "starting" >&2
+echo '[{"id":"xai","name":"xAI","connections":[{"id":"a"},{"id":"b"}]},{"id":"openai","name":"OpenAI","connections":[]},{"id":"zai","connections":[{"id":"c"}]}]'
+`
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := OpenCodeLogins(context.Background(), bin, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []OpenCodeLogin{{Provider: "xai", Name: "xAI", Count: 2}, {Provider: "zai", Name: "zai", Count: 1}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %+v", got)
+	}
+	old := filepath.Join(dir, "old")
+	if err := os.WriteFile(old, []byte("#!/bin/sh\necho '1 credentials'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenCodeLogins(context.Background(), old, nil); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("1.x: %v", err)
 	}
 }
 

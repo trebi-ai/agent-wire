@@ -1,6 +1,8 @@
 package agentwire
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -477,4 +479,51 @@ func CheckToken(ctx context.Context, client *http.Client, h Harness, token strin
 		return AuthExpired, nil
 	}
 	return AuthUnknown, fmt.Errorf("check the %s token: %s", h, resp.Status)
+}
+
+// OpenCodeLogin is one OpenCode provider with a saved login.
+type OpenCodeLogin struct {
+	Provider string `json:"provider"` // for example "opencode-go"
+	Name     string `json:"name"`     // for example "OpenCode Go"
+	Count    int    `json:"count"`
+}
+
+// OpenCodeLogins lists the OpenCode providers with a saved login. It runs a
+// private server, so it never starts the shared background service. env is
+// added to the parent environment. OpenCode 1.x has no JSON list and gives
+// ErrUnsupported.
+func OpenCodeLogins(ctx context.Context, bin string, env []string) ([]OpenCodeLogin, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, authProbes[OpenCode].args...)
+	cmd.Env = append(os.Environ(), env...)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("opencode auth list: %w", err)
+	}
+	logins, ok := parseOpenCodeLogins(out)
+	if !ok {
+		return nil, fmt.Errorf("%w: opencode auth list gave no JSON", ErrUnsupported)
+	}
+	return logins, nil
+}
+
+// parseOpenCodeLogins reads `auth list --format json`: one row per provider,
+// with its saved logins in "connections".
+func parseOpenCodeLogins(out []byte) ([]OpenCodeLogin, bool) {
+	var rows []struct {
+		ID          string            `json:"id"`
+		Name        string            `json:"name"`
+		Connections []json.RawMessage `json:"connections"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(out), &rows) != nil {
+		return nil, false
+	}
+	logins := []OpenCodeLogin{}
+	for _, r := range rows {
+		if r.ID != "" && len(r.Connections) > 0 {
+			logins = append(logins, OpenCodeLogin{Provider: r.ID, Name: cmp.Or(r.Name, r.ID), Count: len(r.Connections)})
+		}
+	}
+	return logins, true
 }

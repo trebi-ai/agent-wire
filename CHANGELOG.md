@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.17.0] - 2026-12-01
+
+### Added
+
+- `OpenCodeLogins` lists the OpenCode providers with a saved login, with their names and counts. It reads `auth list --format json`.
+
+### Fixed
+
+- The OpenCode login probe runs `auth list --standalone`. Without it, OpenCode 2.x starts its shared background service on a fixed port, and that service stays after the probe. A service that a probe starts with another home then blocks each later `auth list` on the machine, so the probe gave no answer.
+
 ## [v0.16.0] - 2026-12-01
 
 ### Added

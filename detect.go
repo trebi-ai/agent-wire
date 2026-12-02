@@ -375,8 +375,10 @@ var authProbes = map[Harness]authProbe{
 			return AuthUnknown, "", false
 		},
 	},
-	OpenCode:  {args: []string{"auth", "list"}, parse: parseOpenCodeAuthList},
-	OpenCode2: {args: []string{"auth", "list"}, parse: parseOpenCodeAuthList},
+	// --standalone runs a private server. Without it, OpenCode 2.x starts the
+	// shared background service on a fixed port, which then outlives the probe.
+	OpenCode:  {args: []string{"auth", "list", "--standalone", "--format", "json"}, parse: parseOpenCodeAuthList},
+	OpenCode2: {args: []string{"auth", "list", "--standalone", "--format", "json"}, parse: parseOpenCodeAuthList},
 	OMP: {
 		// The configured providers, never a credential. An empty list means
 		// no provider is logged in.
@@ -435,11 +437,23 @@ var (
 	storedRow     = regexp.MustCompile(`(?m)\S\s{2,}stored\s*$`)
 )
 
-// parseOpenCodeAuthList reads "N credentials" (1.x) or counts the "stored"
-// table rows (2.x) of `opencode auth list`.
+// parseOpenCodeAuthList reads the JSON list (2.x), else "N credentials" (1.x)
+// or the "stored" table rows of `opencode auth list`.
 func parseOpenCodeAuthList(out string, err error) (AuthState, string, bool) {
 	if err != nil {
 		return AuthUnknown, "", false
+	}
+	if i := strings.IndexByte(out, '['); i >= 0 {
+		if logins, ok := parseOpenCodeLogins([]byte(out[i:])); ok {
+			n := 0
+			for _, l := range logins {
+				n += l.Count
+			}
+			if n == 0 {
+				return AuthMissing, "", true
+			}
+			return AuthOK, fmt.Sprintf("%d credentials", n), true
+		}
 	}
 	out = ansiEscape.ReplaceAllString(out, "")
 	n := len(storedRow.FindAllString(out, -1))

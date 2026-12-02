@@ -126,7 +126,7 @@ Protocol surfaces the library depends on, all confirmed on `0.0.0-beta-19242` (2
 | Structured errors | confirmed: `session.step.failed` carries `error:{type:"provider.auth",message:…,status:401}`. The driver maps the type before it falls back to text |
 | `OPENCODE_SERVER_PASSWORD` / `OPENCODE_SERVER_USERNAME` | confirmed: the server takes the password from the environment and does not print one; a wrong password answers 401 |
 | `OPENCODE_CONFIG_CONTENT` and `OPENCODE_CONFIG_DIR` | confirmed present in the binary, so per-server MCP injection and an isolated home work as they do on V1 |
-| `opencode2 auth list` | confirmed: prints the stored credentials, so the login probe is the V1 probe |
+| `opencode2 auth list` | confirmed: the probe runs `auth list --standalone --format json` on both versions. The JSON has one row per provider with its saved logins. `--standalone` keeps the probe from starting the shared background service (2.0.1, 2.4.1). |
 
 Findings that are not wire facts:
 
