@@ -10,11 +10,16 @@ import (
 	"github.com/trebi-ai/agent-wire"
 )
 
-// TestLiveLimits reads the plan limits of Claude through Runtime.Limits. A
-// login with no limit data gives ErrLimitsUnavailable, which is not a
-// failure.
+// TestLiveLimits reads the plan limits of each reader through
+// Runtime.Limits. A login with no limit data gives ErrLimitsUnavailable,
+// which is not a failure.
 func TestLiveLimits(t *testing.T) {
-	h := agentwire.Claude
+	for _, h := range []agentwire.Harness{agentwire.Claude, agentwire.Grok, agentwire.OMP} {
+		t.Run(string(h), func(t *testing.T) { liveLimits(t, h) })
+	}
+}
+
+func liveLimits(t *testing.T, h agentwire.Harness) {
 	if !liveEnabled(t, h) {
 		return
 	}

@@ -9,8 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `Runtime.Limits` reads the plan limits of Claude. It sends the control request `get_usage` to a short-lived child. The request needs no prompt and uses no quota.
+- `Runtime.Limits` reads the credit window of grok with the extension request `_x.ai/billing`, and the limits of the default provider of omp with `omp usage --json`.
 - `ErrLimitsUnavailable` tells that a login has no limit data, for example a Claude saved key or a Codex API-key login.
-- `SessionLimits` reads the plan limits through a live session with no second process. Claude and Codex sessions implement it. A Claude session needs the capability `get_usage_detached_v1`.
+- `SessionLimits` reads the plan limits through a live session with no second process. Claude, Codex and grok sessions implement it. A Claude session needs the capability `get_usage_detached_v1`.
 - `Features.Limits` and `Features.SessionLimits` report these readers.
 - `LimitWindow.Below` is an upper bound. When it is above 0, the use is below that percent.
 - `FakeDriver.Limits` and `FakeLimitsEnv` set the limits of the fake driver.

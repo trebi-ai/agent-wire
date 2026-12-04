@@ -111,11 +111,11 @@ func featuresFor(h Harness) Features {
 		return Features{MCPInject: MCPSession, SkillsInject: SkillInstructions, Instructions: true, Attachments: true, Resume: true, Permissions: true, FS: true, Models: true, SetModel: true}
 	case OMP:
 		// Steer is advertised and proved by the live tier.
-		return Features{MCPInject: MCPSession, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, Permissions: true, FS: true, Models: true, SetModel: true, Steer: true}
+		return Features{MCPInject: MCPSession, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, Permissions: true, FS: true, Models: true, SetModel: true, Steer: true, Limits: true}
 	case Grok:
 		// grok 1.0.70 does not send session/request_permission on stdio, so
 		// the permission policy has nothing to answer.
-		return Features{MCPInject: MCPSession, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, FS: true, Models: true, SetModel: true}
+		return Features{MCPInject: MCPSession, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, FS: true, Models: true, SetModel: true, Limits: true, SessionLimits: true}
 	case Native:
 		return Features{MCPInject: MCPSession, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, Permissions: true, FS: true}
 	case Fake:

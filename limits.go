@@ -30,8 +30,8 @@ type LimitsReader interface {
 }
 
 // Limits reads the plan limits of one harness account. It starts a
-// short-lived child and never caches. Claude and Codex read limits. Other
-// harnesses return ErrUnsupported. A login with no limit data returns
+// short-lived child and never caches. Claude, Codex, grok and omp read
+// limits. Other harnesses return ErrUnsupported. A login with no limit data returns
 // ErrLimitsUnavailable.
 func (rt *Runtime) Limits(ctx context.Context, h Harness, q ModelQuery) (Limits, error) {
 	if ctx == nil {
