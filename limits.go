@@ -4,10 +4,24 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/trebi-ai/agent-wire/internal/wire"
 )
 
 // limitsProbeTimeout bounds a limits probe without a live session.
 const limitsProbeTimeout = 15 * time.Second
+
+// ErrLimitsUnavailable reports that the harness can read plan limits, but
+// this login gets no numbers on request, for example a saved key.
+var ErrLimitsUnavailable = wire.ErrLimitsUnavailable
+
+// SessionLimits is the optional session capability that reads the plan
+// limits through the live session. It uses the same account and starts no
+// second process. It returns ErrUnsupported, ErrLimitsUnavailable, or a
+// transport error.
+type SessionLimits interface {
+	ReadLimits(ctx context.Context) (Limits, error)
+}
 
 // LimitsReader is the optional driver capability that reads the plan limits
 // of the account without a live session.
@@ -16,8 +30,9 @@ type LimitsReader interface {
 }
 
 // Limits reads the plan limits of one harness account. It starts a
-// short-lived child and never caches. A harness with no reader returns
-// ErrUnsupported.
+// short-lived child and never caches. Claude and Codex read limits. Other
+// harnesses return ErrUnsupported. A login with no limit data returns
+// ErrLimitsUnavailable.
 func (rt *Runtime) Limits(ctx context.Context, h Harness, q ModelQuery) (Limits, error) {
 	if ctx == nil {
 		ctx = context.Background()

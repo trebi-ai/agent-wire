@@ -2,6 +2,7 @@ package wire
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -163,6 +164,9 @@ type LimitWindow struct {
 	Minutes int
 	// UsedPercent is 0–100.
 	UsedPercent float64
+	// Below is an upper bound. When it is above 0, the use is below Below
+	// percent and UsedPercent is 0.
+	Below float64
 	// ResetsAt is zero when not known.
 	ResetsAt time.Time
 }
@@ -175,6 +179,10 @@ type Limits struct {
 	Rejected bool
 	Windows  []LimitWindow
 }
+
+// ErrLimitsUnavailable reports that the harness can read plan limits, but
+// this login gets no numbers on request, for example a saved key.
+var ErrLimitsUnavailable = errors.New("agentwire: plan limits are not available for this login")
 
 // WindowKey maps a window length in minutes to its key.
 func WindowKey(minutes int) string {

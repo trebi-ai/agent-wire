@@ -135,6 +135,7 @@ func TestDetectFeaturesTable(t *testing.T) {
 				MCPInject: MCPFlags, SkillsInject: SkillNative, Instructions: true,
 				Attachments: true, Resume: true, Permissions: true,
 				Models: true, SetModel: true, Steer: true,
+				Limits: true, SessionLimits: true,
 			},
 		},
 		{
@@ -143,6 +144,7 @@ func TestDetectFeaturesTable(t *testing.T) {
 				MCPInject: MCPFlags, SkillsInject: SkillOverlay, Instructions: true,
 				Attachments: true, Resume: true, Permissions: true,
 				Models: true, SetModel: true, Steer: true,
+				Limits: true, SessionLimits: true,
 			},
 		},
 		{
@@ -201,6 +203,7 @@ func TestDetectFeaturesTable(t *testing.T) {
 				SkillsInject: SkillInstructions, Instructions: true,
 				Attachments: false, Resume: true, Permissions: true,
 				Models: true, SetModel: true, Steer: true,
+				Limits: true, SessionLimits: true,
 			},
 		},
 	}

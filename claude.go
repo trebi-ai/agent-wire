@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +18,18 @@ import (
 
 // claudeMinVersion is the documented CLI floor.
 const claudeMinVersion = "2.0.0"
+
+// claudeCapUsageDetached is the initialize capability that lets get_usage take
+// detached: true on a live session.
+const claudeCapUsageDetached = "get_usage_detached_v1"
+
+// A bare "allowed" rate_limit_event has no windows. It means that each window
+// is below its warning level. Claude Code 2.1.336 sends surpassedThreshold at
+// 90 percent for the five-hour window and at 75 percent for the weekly one.
+const (
+	claudeWarnFiveHour = 90
+	claudeWarnWeekly   = 75
+)
 
 // claudeDriver speaks Claude Code's stream-json wire over a child process.
 type claudeDriver struct{ rt *Runtime }
@@ -87,6 +100,19 @@ func (s *claudeSession) SetModel(ctx context.Context, model string) error {
 	return err
 }
 
+// ReadLimits implements SessionLimits. It sends get_usage on the session
+// control channel. The CLI must list get_usage_detached_v1 in the capabilities
+// of its initialize reply.
+func (s *claudeSession) ReadLimits(ctx context.Context) (Limits, error) {
+	if err := s.p.awaitInit(ctx); err != nil {
+		return Limits{}, err
+	}
+	if !s.p.hasCapability(claudeCapUsageDetached) {
+		return Limits{}, fmt.Errorf("%w: claude get_usage needs a newer CLI", ErrUnsupported)
+	}
+	return s.p.readLimits(ctx, true)
+}
+
 // claudeAliases are the model aliases the Claude Code docs list. The lister
 // returns them when the initialize reply has no model list.
 var claudeAliases = []ModelInfo{
@@ -99,43 +125,70 @@ var claudeAliases = []ModelInfo{
 // Models implements ModelLister. It starts claude with no MCP servers, reads
 // the initialize reply, and kills the child. It sends no prompt.
 func (d claudeDriver) Models(ctx context.Context, q ModelQuery) ([]ModelInfo, error) {
-	dir, done, err := probeDir(ModelQuery{})
-	if err != nil {
-		return nil, err
-	}
-	defer done()
-	req := probeRequest(Claude, q, dir)
-	l, err := d.rt.prepare(ctx, &req, false)
-	if err != nil {
-		return nil, err
-	}
-	defer l.cleanup()
-	if err := d.rt.checkClaudeVersion(ctx, l.bin); err != nil {
-		return nil, err
-	}
-	args := append([]string{"--output-format", "stream-json", "--verbose", "--input-format", "stream-json"}, l.args...)
-	args = append(args, "--strict-mcp-config")
-	proto := newClaudeProtocol(d.rt, PermissionPolicy{})
 	var models []ModelInfo
-	a := probeAdapter{
-		run: func(ctx context.Context, w *wire.Writer) error {
-			proto.SetWriter(w)
-			res, err := proto.control(ctx, map[string]any{"subtype": "initialize", "hooks": nil})
-			if err != nil {
-				return err
-			}
-			models = claudeModels(res)
-			return nil
-		},
-		parse: func(line []byte) { proto.Parse(line) },
-	}
-	if err := d.rt.runProbe(ctx, Claude, l.bin, args, dir, l.env, a); err != nil {
+	err := d.probe(ctx, q, "models", func(ctx context.Context, p *claudeProtocol) error {
+		res, err := p.initialize(ctx)
+		if err != nil {
+			return err
+		}
+		models = claudeModels(res)
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	if len(models) == 0 {
 		return cloneModels(claudeAliases), nil
 	}
 	return models, nil
+}
+
+// ReadLimits implements LimitsReader. It starts claude, sends initialize and
+// get_usage, and kills the child. The request costs no quota.
+func (d claudeDriver) ReadLimits(ctx context.Context, q ModelQuery) (Limits, error) {
+	var out Limits
+	err := d.probe(ctx, q, "limits", func(ctx context.Context, p *claudeProtocol) error {
+		if _, err := p.initialize(ctx); err != nil {
+			return err
+		}
+		var err error
+		out, err = p.readLimits(ctx, false)
+		return err
+	})
+	if err != nil {
+		return Limits{}, err
+	}
+	return out, nil
+}
+
+// probe starts a short-lived claude with no MCP servers and runs fn on it.
+// what names the probe in error texts.
+func (d claudeDriver) probe(ctx context.Context, q ModelQuery, what string, fn func(context.Context, *claudeProtocol) error) error {
+	dir, done, err := probeDir(ModelQuery{})
+	if err != nil {
+		return err
+	}
+	defer done()
+	req := probeRequest(Claude, q, dir)
+	l, err := d.rt.prepare(ctx, &req, false)
+	if err != nil {
+		return err
+	}
+	defer l.cleanup()
+	if err := d.rt.checkClaudeVersion(ctx, l.bin); err != nil {
+		return err
+	}
+	args := append([]string{"--output-format", "stream-json", "--verbose", "--input-format", "stream-json"}, l.args...)
+	args = append(args, "--strict-mcp-config")
+	proto := newClaudeProtocol(d.rt, PermissionPolicy{})
+	a := probeAdapter{
+		run: func(ctx context.Context, w *wire.Writer) error {
+			proto.SetWriter(w)
+			return fn(ctx, proto)
+		},
+		parse: func(line []byte) { proto.Parse(line) },
+	}
+	return d.rt.runProbe(ctx, Claude, what, l.bin, args, dir, l.env, a)
 }
 
 // checkClaudeVersion fails closed below the CLI floor: an old binary may not
@@ -182,6 +235,10 @@ type claudeProtocol struct {
 	// initID is the id of the initialize request; its reply carries models.
 	initID string
 	models []ModelInfo
+	// capabilities holds the capabilities of the initialize reply.
+	capabilities map[string]bool
+	// initDone closes when the initialize reply arrives.
+	initDone chan struct{}
 }
 
 // claudeReply is one control_response to a request this side sent.
@@ -196,6 +253,8 @@ func newClaudeProtocol(rt *Runtime, policy PermissionPolicy) *claudeProtocol {
 		policy:  policy.Normalized(),
 		pending: map[string]json.RawMessage{},
 		tools:   map[string]string{},
+
+		initDone: make(chan struct{}),
 	}
 }
 
@@ -240,6 +299,12 @@ func (p *claudeProtocol) sessionModels() []ModelInfo {
 // control sends one control request and waits for its control_response. An
 // error subtype becomes a Go error.
 func (p *claudeProtocol) control(ctx context.Context, request map[string]any) (map[string]any, error) {
+	return p.controlWait(ctx, request, modelReplyWait)
+}
+
+// controlWait is control with its own reply wait. A wait of 0 follows only the
+// context.
+func (p *claudeProtocol) controlWait(ctx context.Context, request map[string]any, wait time.Duration) (map[string]any, error) {
 	id := p.rt.requestID()
 	ch, err := p.replies.Expect(id)
 	if err != nil {
@@ -259,16 +324,80 @@ func (p *claudeProtocol) control(ctx context.Context, request map[string]any) (m
 	if err := w.Write(frame); err != nil {
 		return nil, err
 	}
-	timer := time.NewTimer(modelReplyWait)
-	defer timer.Stop()
+	var timeout <-chan time.Time
+	if wait > 0 {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		timeout = timer.C
+	}
 	select {
 	case r := <-ch:
 		return r.response, r.err
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	case <-timer.C:
-		return nil, fmt.Errorf("claude %s: no reply in %s", str(request["subtype"]), modelReplyWait)
+	case <-timeout:
+		return nil, fmt.Errorf("claude %s: no reply in %s", str(request["subtype"]), wait)
 	}
+}
+
+// initialize sends the initialize request of a probe and returns its reply.
+func (p *claudeProtocol) initialize(ctx context.Context) (map[string]any, error) {
+	return p.control(ctx, map[string]any{"subtype": "initialize", "hooks": nil})
+}
+
+// awaitInit waits for the initialize reply of the handshake. It returns at once
+// when no handshake ran.
+func (p *claudeProtocol) awaitInit(ctx context.Context) error {
+	p.mu.Lock()
+	started := p.initID != ""
+	p.mu.Unlock()
+	if !started {
+		return nil
+	}
+	timer := time.NewTimer(modelReplyWait)
+	defer timer.Stop()
+	select {
+	case <-p.initDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return fmt.Errorf("claude initialize: no reply in %s", modelReplyWait)
+	}
+}
+
+func (p *claudeProtocol) hasCapability(name string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.capabilities[name]
+}
+
+// readLimits sends get_usage and maps the reply. The wait follows the
+// context, or the probe limit when the context has no deadline.
+func (p *claudeProtocol) readLimits(ctx context.Context, detached bool) (Limits, error) {
+	req := map[string]any{"subtype": "get_usage", "skip_behaviors": true}
+	if detached {
+		req["detached"] = true
+	}
+	var wait time.Duration
+	if _, ok := ctx.Deadline(); !ok {
+		wait = limitsProbeTimeout
+	}
+	res, err := p.controlWait(ctx, req, wait)
+	if err != nil {
+		if claudeUnknownSubtype(err) {
+			return Limits{}, fmt.Errorf("%w: claude get_usage: %v", ErrUnsupported, err)
+		}
+		return Limits{}, fmt.Errorf("claude limits: %w", err)
+	}
+	return claudeUsageLimits(res)
+}
+
+// claudeUnknownSubtype reports a control error for a subtype that the CLI does
+// not know.
+func claudeUnknownSubtype(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "subtype") && (strings.Contains(msg, "unknown") || strings.Contains(msg, "unsupported") || strings.Contains(msg, "unrecognized"))
 }
 
 // parseControlResponse hands a reply to its waiter and reads the models of
@@ -286,8 +415,16 @@ func (p *claudeProtocol) parseControlResponse(m map[string]any) {
 		r.response, _ = resp["response"].(map[string]any)
 	}
 	p.mu.Lock()
-	if id != "" && id == p.initID && r.err == nil {
-		p.models = claudeModels(r.response)
+	if id != "" && id == p.initID {
+		if r.err == nil {
+			p.models = claudeModels(r.response)
+			p.capabilities = claudeCapabilities(r.response)
+		}
+		select {
+		case <-p.initDone:
+		default:
+			close(p.initDone)
+		}
 	}
 	p.mu.Unlock()
 	p.replies.Deliver(id, r)
@@ -306,6 +443,18 @@ func claudeModels(res map[string]any) []ModelInfo {
 	}
 	if len(out) == 0 {
 		return nil
+	}
+	return out
+}
+
+// claudeCapabilities maps the capabilities array of an initialize reply.
+func claudeCapabilities(res map[string]any) map[string]bool {
+	list, _ := res["capabilities"].([]any)
+	out := make(map[string]bool, len(list))
+	for _, item := range list {
+		if name := str(item); name != "" {
+			out[name] = true
+		}
 	}
 	return out
 }
@@ -775,6 +924,12 @@ func (p *claudeProtocol) parseRateLimit(m map[string]any) []Event {
 		}
 		out = append(out, ClassifyFor(Claude, text, 0).errorEvent(text))
 	}
+	if len(out) == 0 && status == "allowed" {
+		out = append(out, Event{Type: EventLimits, Limits: &Limits{Windows: []LimitWindow{
+			{Key: WindowFiveHour, Minutes: 300, Below: claudeWarnFiveHour},
+			{Key: WindowWeekly, Minutes: 10080, Below: claudeWarnWeekly},
+		}}})
+	}
 	if len(out) == 0 {
 		out = append(out, Event{Type: EventStatus, Status: StatusRunning, Text: "rate_limit:" + status})
 	}
@@ -822,6 +977,50 @@ func claudeWindow(name string) LimitWindow {
 		return LimitWindow{Key: WindowWeekly, Scope: strings.TrimPrefix(name, "seven_day_"), Minutes: 10080}
 	}
 	return LimitWindow{Key: WindowCustom, Scope: name}
+}
+
+// claudeUsageLimits maps the get_usage reply. A key is a window when its value
+// is an object with a numeric utilization (0-100). Null keys and extra_usage
+// are not windows.
+func claudeUsageLimits(res map[string]any) (Limits, error) {
+	if avail, ok := res["rate_limits_available"].(bool); ok && !avail {
+		return Limits{}, ErrLimitsUnavailable
+	}
+	out := Limits{Plan: str(res["subscription_type"])}
+	raw, _ := res["rate_limits"].(map[string]any)
+	for name, v := range raw {
+		w, _ := v.(map[string]any)
+		if name == "extra_usage" || w == nil {
+			continue
+		}
+		used, ok := w["utilization_precise"].(float64)
+		if !ok {
+			if used, ok = w["utilization"].(float64); !ok {
+				continue
+			}
+		}
+		lw := claudeWindow(name)
+		lw.UsedPercent = used
+		if at, err := time.Parse(time.RFC3339Nano, str(w["resets_at"])); err == nil {
+			lw.ResetsAt = at.UTC()
+		}
+		out.Windows = append(out.Windows, lw)
+	}
+	slices.SortFunc(out.Windows, func(a, b LimitWindow) int {
+		return cmp.Or(
+			cmp.Compare(windowRank(a.Key), windowRank(b.Key)),
+			cmp.Compare(a.Scope, b.Scope),
+		)
+	})
+	return out, nil
+}
+
+// windowRank orders window keys from the shortest window to the longest.
+func windowRank(key string) int {
+	if i := slices.Index([]string{WindowFiveHour, WindowDaily, WindowWeekly, WindowMonthly}, key); i >= 0 {
+		return i
+	}
+	return 4
 }
 
 // parseControlRequest maps a permission request, or answers an unimplemented
@@ -972,6 +1171,8 @@ func flattenContent(v any) string {
 // ensure the Claude session has the optional capabilities.
 var (
 	_ ModelLister   = claudeDriver{}
+	_ LimitsReader  = claudeDriver{}
+	_ SessionLimits = (*claudeSession)(nil)
 	_ ModelSetter   = (*claudeSession)(nil)
 	_ SessionModels = (*claudeSession)(nil)
 	_ Steerer       = (*claudeSession)(nil)

@@ -988,7 +988,8 @@ func TestClaudeRateLimitRejected(t *testing.T) {
 	}
 }
 
-// TestClaudeRateLimitNoWindows keeps a rejection without windows.
+// TestClaudeRateLimitNoWindows keeps a rejection without windows and gives a
+// bare allowed frame its upper bounds.
 func TestClaudeRateLimitNoWindows(t *testing.T) {
 	proto := cpTestClaudeProto(t, PermissionPolicy{})
 	evs := proto.Parse([]byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","resetsAt":1789573800}}`))
@@ -997,8 +998,13 @@ func TestClaudeRateLimitNoWindows(t *testing.T) {
 		t.Fatalf("limits event: %+v", evs)
 	}
 	evs = proto.Parse([]byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed"}}`))
-	if cpTestFirstEvent(evs, EventLimits) != nil || cpTestFirstEvent(evs, EventStatus) == nil {
+	ev = cpTestFirstEvent(evs, EventLimits)
+	if ev == nil || ev.Limits.Rejected || len(ev.Limits.Windows) != 2 || ev.Limits.Windows[0].Below != claudeWarnFiveHour {
 		t.Fatalf("allowed frame without windows: %+v", evs)
+	}
+	evs = proto.Parse([]byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning"}}`))
+	if cpTestFirstEvent(evs, EventLimits) != nil || cpTestFirstEvent(evs, EventStatus) == nil {
+		t.Fatalf("warning frame without windows: %+v", evs)
 	}
 }
 

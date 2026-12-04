@@ -74,6 +74,12 @@ type codexSession struct {
 	p *codexProtocol
 }
 
+// ReadLimits implements SessionLimits. It sends account/rateLimits/read on
+// the live client.
+func (s *codexSession) ReadLimits(ctx context.Context) (Limits, error) {
+	return codexReadLimits(ctx, s.p.client)
+}
+
 // SetModel changes the model of the next turn/start. The running turn keeps
 // its model.
 func (s *codexSession) SetModel(_ context.Context, model string) error {
@@ -87,7 +93,7 @@ func (s *codexSession) SetModel(_ context.Context, model string) error {
 // page of model/list, and kills the child. Hidden models are left out.
 func (d codexDriver) Models(ctx context.Context, q ModelQuery) ([]ModelInfo, error) {
 	var models []ModelInfo
-	err := d.probe(ctx, q, modelProbeTimeout, func(ctx context.Context, client *jsonrpc.Client) error {
+	err := d.probe(ctx, q, "models", modelProbeTimeout, func(ctx context.Context, client *jsonrpc.Client) error {
 		cursor := ""
 		for range 50 {
 			params := map[string]any{}
@@ -120,15 +126,10 @@ func (d codexDriver) Models(ctx context.Context, q ModelQuery) ([]ModelInfo, err
 // account/rateLimits/read, and kills the child.
 func (d codexDriver) ReadLimits(ctx context.Context, q ModelQuery) (Limits, error) {
 	var out Limits
-	err := d.probe(ctx, q, limitsProbeTimeout, func(ctx context.Context, client *jsonrpc.Client) error {
-		raw, err := client.Call(ctx, "account/rateLimits/read", map[string]any{"excludeResetCreditDetails": true}, limitsProbeTimeout)
-		if err != nil {
-			return err
-		}
-		if l := codexLimits(raw); l != nil {
-			out = *l
-		}
-		return nil
+	err := d.probe(ctx, q, "limits", limitsProbeTimeout, func(ctx context.Context, client *jsonrpc.Client) error {
+		var err error
+		out, err = codexReadLimits(ctx, client)
+		return err
 	})
 	if err != nil {
 		return Limits{}, err
@@ -136,8 +137,25 @@ func (d codexDriver) ReadLimits(ctx context.Context, q ModelQuery) (Limits, erro
 	return out, nil
 }
 
+// codexReadLimits sends account/rateLimits/read. A JSON-RPC error means that
+// the login has no limits, for example an API key.
+func codexReadLimits(ctx context.Context, client *jsonrpc.Client) (Limits, error) {
+	raw, err := client.Call(ctx, "account/rateLimits/read", map[string]any{"excludeResetCreditDetails": true}, limitsProbeTimeout)
+	var rpcErr *jsonrpc.Error
+	if errors.As(err, &rpcErr) {
+		return Limits{}, fmt.Errorf("%w: %s", ErrLimitsUnavailable, rpcErr.Message)
+	}
+	if err != nil {
+		return Limits{}, err
+	}
+	if l := codexLimits(raw); l != nil {
+		return *l, nil
+	}
+	return Limits{}, nil
+}
+
 // probe starts a short-lived `codex app-server`, runs the handshake, then fn.
-func (d codexDriver) probe(ctx context.Context, q ModelQuery, timeout time.Duration, fn func(context.Context, *jsonrpc.Client) error) error {
+func (d codexDriver) probe(ctx context.Context, q ModelQuery, what string, timeout time.Duration, fn func(context.Context, *jsonrpc.Client) error) error {
 	dir, done, err := probeDir(q)
 	if err != nil {
 		return err
@@ -166,7 +184,7 @@ func (d codexDriver) probe(ctx context.Context, q ModelQuery, timeout time.Durat
 		parse: func(line []byte) { client.Handle(line) },
 	}
 	args := append(append([]string{}, l.args...), "app-server")
-	return d.rt.runProbe(ctx, Codex, l.bin, args, dir, l.env, a)
+	return d.rt.runProbe(ctx, Codex, what, l.bin, args, dir, l.env, a)
 }
 
 // codexModelPage maps one model/list response and returns the next cursor.
@@ -1019,9 +1037,11 @@ func codexExitCode(v any) *int {
 
 // ensure the Codex session has the optional capabilities.
 var (
-	_ ModelLister = codexDriver{}
-	_ ModelSetter = (*codexSession)(nil)
-	_ Steerer     = (*codexSession)(nil)
+	_ ModelLister   = codexDriver{}
+	_ LimitsReader  = codexDriver{}
+	_ SessionLimits = (*codexSession)(nil)
+	_ ModelSetter   = (*codexSession)(nil)
+	_ Steerer       = (*codexSession)(nil)
 )
 
 // codexRateLimitSnapshot is the app-server RateLimitSnapshot.

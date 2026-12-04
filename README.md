@@ -109,12 +109,16 @@ A consumer MUST drain `Session.Events()` until the channel closes, or call `Sess
 
 ## Plan limits
 
-A session emits `EventLimits` when the harness reports the plan limits of the account. `Event.Limits` is a `*Limits`: `Plan`, `Rejected`, and `Windows`. Each `LimitWindow` has `Key` (`five_hour`, `daily`, `weekly`, `monthly`, or `custom`), `Scope` (for example `opus` or a Codex limit id), `Minutes`, `UsedPercent` (0–100), and `ResetsAt` (zero when not known). `WindowKey(minutes)` maps a window length to its key. A window is identified by its length, not by its position in the vendor frame.
+A session emits `EventLimits` when the harness reports the plan limits of the account. `Event.Limits` is a `*Limits`: `Plan`, `Rejected`, and `Windows`. Each `LimitWindow` has `Key` (`five_hour`, `daily`, `weekly`, `monthly`, or `custom`), `Scope` (for example `opus` or a Codex limit id), `Minutes`, `UsedPercent` (0–100), `Below`, and `ResetsAt` (zero when not known). When `Below` is above 0, the window is an upper bound: the use is below `Below` percent, and `UsedPercent` is 0. `WindowKey(minutes)` maps a window length to its key. A window is identified by its length, not by its position in the vendor frame.
 
-- Claude: each `rate_limit_event` frame on a stream-json run. A rejected frame also emits `EventError` with a `limit` end reason.
+- Claude: each `rate_limit_event` frame on a stream-json run. A rejected frame also emits `EventError` with a `limit` end reason. A bare `allowed` frame has no windows. It gives a five-hour window with `Below` 90 and a weekly window with `Below` 75, the levels where Claude starts to warn.
 - Codex: `account/rateLimits/read` after the handshake, and each `account/rateLimits/updated` notification. An error reply (an API-key login) emits nothing.
 
-`Runtime.Limits(ctx, harness, ModelQuery)` reads the limits without a live session. It starts a short-lived child, never caches, and times out after 15 seconds. Codex implements it through the optional driver interface `LimitsReader`. Other harnesses return `ErrUnsupported`.
+`Runtime.Limits(ctx, harness, ModelQuery)` reads the limits without a live session. It starts a short-lived child, never caches, and times out after 15 seconds. Claude and Codex implement it through the optional driver interface `LimitsReader`. Claude sends the control request `get_usage` after `initialize`. The request needs no prompt and uses no quota. Other harnesses return `ErrUnsupported`.
+
+`ErrLimitsUnavailable` means that the harness can read limits, but this login gets no numbers on request. A Claude saved key (`CLAUDE_CODE_OAUTH_TOKEN`) and a Codex API-key login give it.
+
+A live session can read the limits with no second process. A session that implements the optional interface `SessionLimits` has `ReadLimits(ctx)`. It returns `ErrUnsupported` when the CLI is too old. A Claude CLI must list `get_usage_detached_v1` in the capabilities of its `initialize` reply. `Features.Limits` and `Features.SessionLimits` tell what a harness can do. Cursor, Pi, Gemini, and OpenCode have no limit read. Grok and OMP are not read yet.
 
 ## Models
 
