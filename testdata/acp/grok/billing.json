@@ -1,0 +1,23 @@
+{
+ "config": {
+  "creditUsagePercent": 76.0,
+  "currentPeriod": {
+   "type": "USAGE_PERIOD_TYPE_WEEKLY",
+   "start": "2026-11-30T11:12:14.727295+00:00",
+   "end": "2026-12-07T11:12:14.727295+00:00"
+  },
+  "onDemandCap": {
+   "val": 0
+  },
+  "onDemandUsed": {
+   "val": 0
+  },
+  "prepaidBalance": {
+   "val": 0
+  },
+  "isUnifiedBillingUser": true,
+  "billingPeriodStart": "2026-11-30T11:12:14.727295+00:00",
+  "billingPeriodEnd": "2026-12-07T11:12:14.727295+00:00"
+ },
+ "subscription_tier": "X Premium+"
+}

@@ -261,20 +261,21 @@ func (probeAdapter) EncodeDecision(string, Decision) ([]byte, error) { return ni
 func (probeAdapter) Exit(int, error, string) []Event { return nil }
 
 // runProbe starts one child, runs the adapter exchange, and kills the child.
-func (rt *Runtime) runProbe(ctx context.Context, h Harness, bin string, args []string, dir string, env map[string]string, a probeAdapter) error {
+// what names the probe in error texts, "models" or "limits".
+func (rt *Runtime) runProbe(ctx context.Context, h Harness, what, bin string, args []string, dir string, env map[string]string, a probeAdapter) error {
 	p, err := proc.Start(ctx, proc.Opts{
 		Path: bin, Args: args, Dir: dir, Env: proc.ChildEnv(env),
 		OnStderr: rt.stderrHook(h, nil),
 	})
 	if err != nil {
-		return fmt.Errorf("%s models: %w", h, err)
+		return fmt.Errorf("%s %s: %w", h, what, err)
 	}
 	s, err := wire.Start(ctx, string(h), p, a, rt.wireConfig(StartRequest{}))
 	if err != nil {
 		if tail := proc.FirstLine(p.Stderr()); tail != "" {
-			return fmt.Errorf("%s models: %w (%s)", h, err, tail)
+			return fmt.Errorf("%s %s: %w (%s)", h, what, err, tail)
 		}
-		return fmt.Errorf("%s models: %w", h, err)
+		return fmt.Errorf("%s %s: %w", h, what, err)
 	}
 	_ = s.KillTree()
 	return nil

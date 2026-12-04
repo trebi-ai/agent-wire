@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.18.0] - 2026-12-04
+
+### Added
+
+- `Runtime.Limits` reads the plan limits of Claude. It sends the control request `get_usage` to a short-lived child. The request needs no prompt and uses no quota.
+- `Runtime.Limits` reads the credit window of grok with the extension request `_x.ai/billing`, and the limits of the default provider of omp with `omp usage --json`.
+- `ErrLimitsUnavailable` tells that a login has no limit data, for example a Claude saved key or a Codex API-key login.
+- `SessionLimits` reads the plan limits through a live session with no second process. Claude, Codex and grok sessions implement it. A Claude session needs the capability `get_usage_detached_v1`.
+- `Features.Limits` and `Features.SessionLimits` report these readers.
+- `LimitWindow.Below` is an upper bound. When it is above 0, the use is below that percent.
+- `FakeDriver.Limits` and `FakeLimitsEnv` set the limits of the fake driver.
+
+### Changed
+
+- A bare Claude `rate_limit_event` frame with the status `allowed` now gives `EventLimits` with two `Below` windows: the five-hour window below 90 and the weekly window below 75. Before, it gave `EventStatus` with the text `rate_limit:allowed`, and the data was lost.
+- The error text of a limits probe says "limits" and no longer says "models".
+
 ## [v0.17.0] - 2026-12-01
 
 ### Added

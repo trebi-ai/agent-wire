@@ -168,7 +168,7 @@ func (d acpDriver) Models(ctx context.Context, q ModelQuery) ([]ModelInfo, error
 		},
 		parse: func(line []byte) { proto.client.Handle(line) },
 	}
-	if err := d.rt.runProbe(ctx, h, l.bin, args, dir, l.env, a); err != nil {
+	if err := d.rt.runProbe(ctx, h, "models", l.bin, args, dir, l.env, a); err != nil {
 		return nil, err
 	}
 	models := proto.sessionModels()

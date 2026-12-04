@@ -273,6 +273,21 @@ Notes:
 - Grok lists four models on this account (`grok-4.7`, `grok-4.7-build-fast`, `grok-4.6`, `grok-4.5`); the default is `grok-4.7`. `reasoning_effort` accepts `low`, `medium`, `high`, `xhigh`; `Effort: "max"` maps to `xhigh`.
 - A `SetModel` probe must not call `authenticate`: omp has one auth method (`agent`), and grok's `grok.com` method can start a browser or device login.
 
+## Plan limits
+
+Added in v0.18.0. The fixtures are in `testdata/claude/`.
+
+| Feature | Harness | Result |
+|---|---|---|
+| `get_usage` control request after `initialize`, with `skip_behaviors: true` | Claude | confirmed Claude Code 2.1.336 (2026-12-04) with a browser login: the reply has `subscription_type`, `rate_limits_available`, and `rate_limits`. A window has `utilization`, `utilization_precise`, and `resets_at`. Many keys are null. `extra_usage` is not a window. The request needs no prompt and uses no quota |
+| `get_usage` with a saved key (`CLAUDE_CODE_OAUTH_TOKEN`) | Claude | confirmed 2.1.336: `rate_limits_available` is false and `rate_limits` is null. The library returns `ErrLimitsUnavailable` |
+| `get_usage` with `detached: true` on a live session | Claude | the `initialize` reply of 2.1.336 lists `get_usage_detached_v1`. `SessionLimits` needs this capability. The live detached call is not checked yet |
+| Bare `rate_limit_event` frame `{"status":"allowed","isUsingOverage":false}` | Claude | new CLIs send this frame. It has no windows. The library gives `Below` 90 (five-hour) and `Below` 75 (weekly), the warning levels |
+| `account/rateLimits/read` | Codex | a JSON-RPC error reply gives `ErrLimitsUnavailable`. Unit tier only. No live check on an API-key login |
+| `_x.ai/billing` after `initialize`, no session | grok | confirmed grok 1.0.100 (2026-12-04) with a SuperGrok login: `config.creditUsagePercent` (0–100), `config.currentPeriod` (`type` `USAGE_PERIOD_TYPE_WEEKLY`, `start`, `end`), and `subscription_tier`. `x.ai/billing` with no underscore is "Method not found". `grok usage --json` needs the background service and fails with `--no-leader` |
+| `omp usage --json` | omp | confirmed omp 18.12.6 (2026-12-04): `reports[]` with `provider` and `limits[]` (`window.durationMs`, `window.resetsAt` in ms, `amount.usedFraction` 0–1). An OAuth provider has a suffix (`xai-oauth`). `--provider xai` returns no report, so the library reads all providers and filters. The default model comes from `omp config get modelRoles --json` (`value.default`, `<provider>/<model>`) |
+| Limit read | Cursor, Pi, Gemini, OpenCode | none. `Runtime.Limits` returns `ErrUnsupported` |
+
 ## fake
 
 | Item | Value |

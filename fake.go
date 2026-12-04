@@ -19,6 +19,10 @@ const FakeScriptEnv = "AGENTWIRE_FAKE_SCRIPT"
 // when FakeDriver.ModelList is empty.
 const FakeModelsEnv = "AGENTWIRE_FAKE_MODELS"
 
+// FakeLimitsEnv holds the fake plan limits as a JSON Limits object, or the
+// word "unavailable". It is used when FakeDriver.Limits is nil.
+const FakeLimitsEnv = "AGENTWIRE_FAKE_LIMITS"
+
 // DefaultFakeScript emits a tiny assistant turn and a success result.
 //
 // The session writes one NDJSON line to the script's stdin per call:
@@ -48,6 +52,8 @@ type FakeDriver struct {
 	// ModelList is the list Runtime.Models returns. Empty reads
 	// FakeModelsEnv.
 	ModelList []ModelInfo
+	// Limits is the result of ReadLimits. Nil reads FakeLimitsEnv.
+	Limits *Limits
 	// NoSteer makes every steer fail with ErrUnsupported, so Send holds a
 	// prompt during a turn and sends it after the result.
 	NoSteer bool
@@ -82,6 +88,30 @@ func (f FakeDriver) Models(context.Context, ModelQuery) ([]ModelInfo, error) {
 	return models, nil
 }
 
+// ReadLimits implements LimitsReader: Limits, else FakeLimitsEnv. The word
+// "unavailable" gives ErrLimitsUnavailable. No value gives ErrUnsupported.
+func (f FakeDriver) ReadLimits(context.Context, ModelQuery) (Limits, error) {
+	return fakeLimits(f.Limits)
+}
+
+func fakeLimits(l *Limits) (Limits, error) {
+	if l != nil {
+		return *l, nil
+	}
+	raw := os.Getenv(FakeLimitsEnv)
+	switch raw {
+	case "":
+		return Limits{}, fmt.Errorf("%w: fake reads no limits", ErrUnsupported)
+	case "unavailable":
+		return Limits{}, ErrLimitsUnavailable
+	}
+	var out Limits
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return Limits{}, fmt.Errorf("fake: %s: %w", FakeLimitsEnv, err)
+	}
+	return out, nil
+}
+
 func (f FakeDriver) start(ctx context.Context, req StartRequest) (Session, error) {
 	script := f.Script
 	if script == "" {
@@ -113,13 +143,19 @@ func (f FakeDriver) start(ctx context.Context, req StartRequest) (Session, error
 			return nil, err
 		}
 	}
-	return &fakeSession{Session: s, p: proto}, nil
+	return &fakeSession{Session: s, p: proto, limits: f.Limits}, nil
 }
 
 // fakeSession adds the model and steer calls to the wire session.
 type fakeSession struct {
 	*wire.Session
-	p *fakeProtocol
+	p      *fakeProtocol
+	limits *Limits
+}
+
+// ReadLimits implements SessionLimits with the result of FakeDriver.ReadLimits.
+func (s *fakeSession) ReadLimits(context.Context) (Limits, error) {
+	return fakeLimits(s.limits)
 }
 
 // SetModel writes a set_model line to the script.
@@ -259,7 +295,9 @@ func (*fakeProtocol) Exit(code int, err error, stderr string) []Event {
 
 // ensure the fake session has every optional capability.
 var (
-	_ ModelLister = FakeDriver{}
-	_ ModelSetter = (*fakeSession)(nil)
-	_ Steerer     = (*fakeSession)(nil)
+	_ ModelLister   = FakeDriver{}
+	_ LimitsReader  = FakeDriver{}
+	_ SessionLimits = (*fakeSession)(nil)
+	_ ModelSetter   = (*fakeSession)(nil)
+	_ Steerer       = (*fakeSession)(nil)
 )

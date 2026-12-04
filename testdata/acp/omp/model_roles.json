@@ -1,0 +1,9 @@
+{
+ "key": "modelRoles",
+ "value": {
+  "plan": "anthropic/claude-opus-4-5",
+  "default": "opencode-go/deepseek-v4.1-flash:max"
+ },
+ "type": "record",
+ "description": ""
+}
