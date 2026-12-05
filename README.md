@@ -194,3 +194,5 @@ scripts/test.live.sh claude          # real binaries and real logins
 ```
 
 The live tier needs the build tag `live`, a named harness in `AGENTWIRE_LIVE`, and a shared login. See `docs/compat.md` for the vendor versions this library was verified against.
+
+`go.mod` pins Go with the line `toolchain go1.26.5`. `mise.toml` sets `GOTOOLCHAIN` to the same version, so a shell with mise always runs that Go and downloads it when it is missing. Run `mise trust` once in each new clone or worktree. Without mise, an older local Go downloads and runs the pin, but a newer local Go wins over the line. CI reads the same line (`actions/setup-go@v6`, `go-version-file: go.mod`). To change the version, change the `toolchain` line and `mise.toml` together.

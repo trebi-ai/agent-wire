@@ -2,6 +2,8 @@ module github.com/trebi-ai/agent-wire/native/provider/anthropic
 
 go 1.25.0
 
+toolchain go1.26.5
+
 require (
 	github.com/anthropics/anthropic-sdk-go v1.75.0
 	github.com/trebi-ai/agent-wire v0.15.0
