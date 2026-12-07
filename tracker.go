@@ -27,6 +27,7 @@ type Tracker struct {
 	lastEventKind EventType
 	lastToolName  string
 	exited        bool
+	background    int
 	autoSeq       int
 	pendingAuto   []string
 }
@@ -46,6 +47,11 @@ type Snapshot struct {
 	IdleSince     time.Time
 	WaitingSince  time.Time
 	LastResult    *Result
+	// Background counts the open background tasks of the session. During a
+	// turn it can also count commands of that turn; after the result it is the
+	// work that outlives the turn. A consumer keeps the session while it is
+	// above 0: the vendor stops the tasks when its process ends.
+	Background int
 	// Exited reports that the session's process ended.
 	Exited bool
 	// ExitedAt is the moment the exit event landed.
@@ -85,6 +91,9 @@ func (t *Tracker) Observe(e Event) Snapshot {
 	}
 	t.lastEventAt = e.At
 	t.lastEventKind = e.Type
+	if e.Background != nil {
+		t.background = max(*e.Background, 0)
+	}
 	switch e.Type {
 	case EventAssistant, EventThought, EventUser, EventUsage, EventStatus:
 		// Progress: clears a stall window.
@@ -117,6 +126,7 @@ func (t *Tracker) Observe(e Event) Snapshot {
 		t.idleSince = now
 	case EventExit:
 		t.exited = true
+		t.background = 0
 		t.turnActive = false
 		clear(t.inflight)
 		t.pendingAuto = nil
@@ -252,6 +262,7 @@ func (t *Tracker) snapshotLocked(now time.Time) Snapshot {
 		IdleSince:     t.idleSince,
 		WaitingSince:  t.waitingSince,
 		LastResult:    t.lastResult,
+		Background:    t.background,
 		Exited:        t.exited,
 	}
 	if t.exited {

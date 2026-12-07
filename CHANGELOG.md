@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.19.0] - 2026-12-07
+
+### Added
+
+- `Event.Background` is the number of open background tasks of a session: shell commands and sub-agents that can outlive a turn. An event sets it when the count changes. `Snapshot.Background` holds the last count, and the exit sets it to 0. A consumer keeps the session while the count is above 0, because the vendor stops the tasks when its process ends.
+- Claude: a `background_tasks_changed` frame gives a status event with the count of its task list. An `ambient` task does not count.
+- Codex: a `commandExecution` item with a `processId` counts from its `item/started` to its `item/completed`. When it is still open after `turn/completed`, it runs in the background. Codex sends its `item/completed` when the process ends.
+
 ## [v0.18.0] - 2026-12-04
 
 ### Added

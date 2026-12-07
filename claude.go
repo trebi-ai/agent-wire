@@ -663,6 +663,17 @@ func (p *claudeProtocol) parseSystem(m map[string]any) []Event {
 		return []Event{{Type: EventStatus, Status: StatusRunning, Text: str(m["status"])}}
 	case "compact_boundary":
 		return []Event{{Type: EventStatus, Status: StatusRunning, Text: "compacting"}}
+	case "background_tasks_changed":
+		// The frame lists all open tasks; an empty list means none. An ambient
+		// task runs for the whole session, so it holds nothing.
+		tasks, _ := m["tasks"].([]any)
+		n := 0
+		for _, t := range tasks {
+			if task, _ := t.(map[string]any); task != nil && task["ambient"] != true {
+				n++
+			}
+		}
+		return []Event{{Type: EventStatus, Background: &n}}
 	}
 	return nil
 }

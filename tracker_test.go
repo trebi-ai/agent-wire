@@ -215,3 +215,28 @@ func TestTrackerResultClearsInflight(t *testing.T) {
 		t.Fatalf("the exit left state behind: %+v", snap)
 	}
 }
+
+// TestTrackerBackgroundCount checks that a status event sets the count of
+// background tasks, that other events keep it, and that the exit clears it.
+func TestTrackerBackgroundCount(t *testing.T) {
+	t.Parallel()
+	two, zero := 2, 0
+	tr := NewTracker()
+	tr.PromptWritten()
+	steps := []struct {
+		ev   Event
+		want int
+	}{
+		{Event{Type: EventStatus, Background: &two}, 2},
+		{Event{Type: EventResult, Result: &Result{Subtype: "success"}}, 2},
+		{Event{Type: EventStatus, Status: StatusRunning}, 2},
+		{Event{Type: EventStatus, Background: &zero}, 0},
+		{Event{Type: EventStatus, Background: &two}, 2},
+		{Event{Type: EventExit}, 0},
+	}
+	for i, s := range steps {
+		if got := tr.Observe(s.ev).Background; got != s.want {
+			t.Fatalf("step %d (%s): Background = %d, want %d", i, s.ev.Type, got, s.want)
+		}
+	}
+}

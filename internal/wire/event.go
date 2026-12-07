@@ -84,6 +84,10 @@ type Event struct {
 	Limits     *Limits
 	// Status is the tracker hint of a status event.
 	Status SessionStatus
+	// Background is the number of open background tasks (shell commands,
+	// sub-agents) that can outlive a turn. An event of any type sets it when
+	// the count changes; nil means no change.
+	Background *int
 
 	// Error is a human-readable failure for EventError/EventExit.
 	Error string

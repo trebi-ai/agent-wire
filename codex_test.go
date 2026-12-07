@@ -798,3 +798,37 @@ func TestCodexReasoning(t *testing.T) {
 		t.Fatalf("content thought: %+v", ev)
 	}
 }
+
+// TestCodexBackgroundCommands counts the command items with a process. One
+// that is still open after turn/completed is background work, and its late
+// item/completed ends it.
+func TestCodexBackgroundCommands(t *testing.T) {
+	peer, s, _ := coaTestStartCodex(t, StartRequest{}, coaTestCodexHandshake)
+	events := coaTestWatch(t, s.Events())
+
+	count := func(ev Event) int {
+		t.Helper()
+		if ev.Background == nil {
+			t.Fatalf("no count on %+v", ev)
+		}
+		return *ev.Background
+	}
+	peer.notify("item/started", map[string]any{"item": map[string]any{"id": "c1", "type": "commandExecution", "command": "ls"}})
+	if ev := events.next(EventTool); ev.Background != nil {
+		t.Fatalf("command with no process counted: %d", *ev.Background)
+	}
+	peer.notify("item/started", map[string]any{"item": map[string]any{"id": "c2", "type": "commandExecution", "command": "serve", "processId": "77"}})
+	if n := count(events.next(EventTool)); n != 1 {
+		t.Fatalf("count after start = %d", n)
+	}
+	peer.notify("turn/completed", map[string]any{"turn": map[string]any{"id": "turn_1", "status": "completed"}})
+	events.next(EventResult)
+	peer.notify("item/completed", map[string]any{"item": map[string]any{"id": "c2", "type": "commandExecution", "command": "serve", "processId": "77", "exitCode": 0}})
+	if n := count(events.next(EventTool)); n != 0 {
+		t.Fatalf("count after the late completion = %d", n)
+	}
+	peer.notify("item/completed", map[string]any{"item": map[string]any{"id": "c2", "type": "commandExecution", "processId": "77"}})
+	if ev := events.next(EventTool); ev.Background != nil {
+		t.Fatalf("second completion changed the count: %d", *ev.Background)
+	}
+}

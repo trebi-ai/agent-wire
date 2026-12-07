@@ -1174,3 +1174,35 @@ func TestClaudeDuplicateControlReply(t *testing.T) {
 		t.Fatalf("reply err = %v", r.err)
 	}
 }
+
+// TestClaudeBackgroundTasksChanged checks that the task list of a
+// background_tasks_changed frame becomes the background count.
+func TestClaudeBackgroundTasksChanged(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		frame string
+		want  int
+	}{
+		{"one task", `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"bx4kodj7x","task_type":"local_bash","description":"retry","start_time":1796648595211}],"session_id":"s1"}`, 1},
+		{"no task", `{"type":"system","subtype":"background_tasks_changed","tasks":[],"session_id":"s1"}`, 0},
+		{"no list", `{"type":"system","subtype":"background_tasks_changed","session_id":"s1"}`, 0},
+		{"ambient task", `{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a1","task_type":"local_agent","ambient":true},{"task_id":"b1","task_type":"local_bash"}],"session_id":"s1"}`, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			proto := cpTestClaudeProto(t, PermissionPolicy{})
+			evs := proto.Parse([]byte(tc.frame))
+			if len(evs) != 1 || evs[0].Type != EventStatus || evs[0].Background == nil {
+				t.Fatalf("events = %+v", evs)
+			}
+			if got := *evs[0].Background; got != tc.want {
+				t.Fatalf("Background = %d, want %d", got, tc.want)
+			}
+			if evs[0].Status != StatusUnknown {
+				t.Fatalf("Status = %q, want none", evs[0].Status)
+			}
+		})
+	}
+}

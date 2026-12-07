@@ -246,6 +246,9 @@ type codexProtocol struct {
 	turnID     string
 	turnActive bool
 	sawResult  bool
+	// execs holds the open command items with a process. One that is still
+	// open after turn/completed runs in the background.
+	execs map[string]struct{}
 	// turnUsage is the usage of the open turn. turnBase is the thread total
 	// before the first model call of the turn.
 	turnUsage Usage
@@ -825,7 +828,7 @@ func (p *codexProtocol) parseItem(method string, params map[string]any) []Event 
 		if code := codexExitCode(item["exitCode"]); code != nil && *code != 0 {
 			status = "failed"
 		}
-		return []Event{{Type: EventTool, Tool: &ToolEvent{
+		return []Event{{Type: EventTool, Background: p.noteExec(id, item["processId"], completed), Tool: &ToolEvent{
 			ID: id, Name: "command", Kind: ToolExec, Input: command, Output: output, Status: status,
 		}}}
 	case "fileChange":
@@ -846,6 +849,27 @@ func (p *codexProtocol) parseItem(method string, params map[string]any) []Event 
 		return []Event{{Type: EventTool, Tool: &ToolEvent{ID: id, Name: "web_search", Kind: ToolSearch, Status: status}}}
 	}
 	return nil
+}
+
+// noteExec tracks one command item with a process. It returns the new count of
+// open commands when it changed, else nil.
+func (p *codexProtocol) noteExec(id string, processID any, completed bool) *int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, open := p.execs[id]
+	switch {
+	case completed && open:
+		delete(p.execs, id)
+	case !completed && !open && id != "" && processID != nil && processID != "":
+		if p.execs == nil {
+			p.execs = map[string]struct{}{}
+		}
+		p.execs[id] = struct{}{}
+	default:
+		return nil
+	}
+	n := len(p.execs)
+	return &n
 }
 
 // codexChangePaths lists the files a fileChange item touches.
