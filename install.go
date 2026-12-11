@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -300,18 +301,60 @@ func (rt *Runtime) getJSON(ctx context.Context, url string, v any) error {
 	return nil
 }
 
-// LatestVersion asks the vendor registry or release feed for the newest
-// release of h, such as "2.1.308". It uses Options.HTTPClient. A harness
-// with no such source gives ErrUnsupported.
+// LatestVersion asks the source of the recipe for the newest release of h,
+// such as "2.1.308". A caller with an installed copy uses LatestVersionFor.
 func (rt *Runtime) LatestVersion(ctx context.Context, h Harness) (string, error) {
+	return rt.LatestVersionFor(ctx, h, "")
+}
+
+// LatestVersionFor asks the source of the copy at program for the newest
+// release of h. An npm copy reads the npm "latest" tag, so the vendor update
+// of that copy can reach the answer. An empty program means the source of
+// the recipe. It uses Options.HTTPClient. A harness with no such source
+// gives ErrUnsupported.
+func (rt *Runtime) LatestVersionFor(ctx context.Context, h Harness, program string) (string, error) {
 	r, ok := Recipe(h)
 	if !ok || (r.Method != InstallNPM && r.Download == nil) {
 		return "", fmt.Errorf("%w: no release registry for harness %s", ErrUnsupported, h)
 	}
-	if r.Download != nil {
-		return rt.latestDownload(ctx, r.Download)
+	if r.ReleaseSource(program) == SourceNPM {
+		return rt.npmLatest(ctx, r.Package)
 	}
-	return rt.npmLatest(ctx, r.Package)
+	return rt.latestDownload(ctx, r.Download)
+}
+
+// ReleaseSource is the source that holds the newest version of the copy at
+// program. A program inside node_modules/<Package>/ is an npm copy, also
+// through a symlink. An empty program gives the source of the recipe, and
+// "" when the recipe has none. A recipe whose release feed is npm reads the
+// npm package Package.
+func (r InstallRecipe) ReleaseSource(program string) DownloadSource {
+	if r.Method == InstallNPM || r.npmCopy(program) {
+		return SourceNPM
+	}
+	if r.Download != nil {
+		return r.Download.Source
+	}
+	return ""
+}
+
+// npmCopy reports that program is inside the npm package folder of r.
+func (r InstallRecipe) npmCopy(program string) bool {
+	if program == "" || r.Package == "" || strings.Contains(r.Package, ":") {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(program)
+	if err != nil {
+		resolved = filepath.Clean(program)
+	}
+	parts := strings.Split(filepath.ToSlash(resolved), "/")
+	pkg := strings.Split(r.Package, "/")
+	for i, p := range parts {
+		if p == "node_modules" && len(parts) > i+len(pkg)+1 && slices.Equal(parts[i+1:i+1+len(pkg)], pkg) {
+			return true
+		}
+	}
+	return false
 }
 
 // npmLatest reads the "latest" dist-tag of one npm package.

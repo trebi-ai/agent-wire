@@ -60,7 +60,8 @@ type Features struct {
 // Detection is the result of probing one harness on this machine.
 type Detection struct {
 	Harness Harness
-	// Path is the resolved binary, empty when the harness is not installed.
+	// Path is the program that PATH finds. It is not symlink-resolved. Empty
+	// when the harness is not installed.
 	Path string
 	// Version is the first line of `<bin> --version`, empty when unknown.
 	Version string

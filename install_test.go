@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -277,6 +279,126 @@ func TestLatestVersionBinary(t *testing.T) {
 	html := downloadServer(t, map[string]string{"/claude-code-releases/latest": "<!doctype html><html></html>"})
 	if _, err := html.LatestVersion(context.Background(), Claude); err == nil || !strings.Contains(err.Error(), "no version") {
 		t.Errorf("html body: %v, want no version", err)
+	}
+}
+
+// copyLayout makes the program link of one install layout under dir and
+// gives the link. target is the program file, relative to dir.
+func copyLayout(t *testing.T, dir, link, target string) string {
+	t.Helper()
+	file := filepath.Join(dir, target)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if link == "" {
+		return file
+	}
+	l := filepath.Join(dir, link)
+	if err := os.MkdirAll(filepath.Dir(l), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(file, l); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+	return l
+}
+
+func TestReleaseSource(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	nvm := copyLayout(t, dir, "nvm/bin/claude", "nvm/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe")
+	native := copyLayout(t, dir, "local/bin/claude", "local/share/claude/versions/2.1.9")
+	plain := copyLayout(t, dir, "", "opt/claude")
+	other := copyLayout(t, dir, "x/bin/claude", "x/node_modules/@anthropic-ai/claude-code-x/bin/claude")
+	codexNPM := copyLayout(t, dir, "n/bin/codex", "n/lib/node_modules/@openai/codex/bin/codex.js")
+	gone := filepath.Join(dir, "gone/node_modules/@anthropic-ai/claude-code/bin/claude")
+	cases := []struct {
+		name    string
+		h       Harness
+		program string
+		want    DownloadSource
+	}{
+		{"claude npm copy", Claude, nvm, SourceNPM},
+		{"claude native", Claude, native, SourceManifest},
+		{"claude plain file", Claude, plain, SourceManifest},
+		{"claude no program", Claude, "", SourceManifest},
+		{"claude missing npm path", Claude, gone, SourceNPM},
+		{"claude other package", Claude, other, SourceManifest},
+		{"codex npm copy", Codex, codexNPM, SourceNPM},
+		{"codex other", Codex, native, SourceNPM},
+		{"pi", Pi, plain, SourceNPM},
+		{"cursor", Cursor, nvm, ""},
+		{"no recipe", Fake, nvm, ""},
+	}
+	for _, c := range cases {
+		r, _ := Recipe(c.h)
+		if got := r.ReleaseSource(c.program); got != c.want {
+			t.Errorf("%s: ReleaseSource = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLatestVersionFor(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	nvm := copyLayout(t, dir, "nvm/bin/claude", "nvm/lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe")
+	native := copyLayout(t, dir, "local/bin/claude", "local/share/claude/versions/2.1.9")
+	rt := downloadServer(t, map[string]string{
+		"/claude-code-releases/latest":                   "2.1.345\n",
+		"/-/package/@anthropic-ai/claude-code/dist-tags": `{"stable":"2.1.332","latest":"2.1.341","next":"2.1.345"}`,
+		"/-/package/@openai/codex/dist-tags":             `{"latest":"0.9.0"}`,
+	})
+	cases := []struct {
+		name    string
+		h       Harness
+		program string
+		want    string
+	}{
+		{"claude npm copy", Claude, nvm, "2.1.341"},
+		{"claude native", Claude, native, "2.1.345"},
+		{"claude no program", Claude, "", "2.1.345"},
+		{"codex npm copy", Codex, nvm, "0.9.0"},
+		{"codex other", Codex, native, "0.9.0"},
+	}
+	for _, c := range cases {
+		got, err := rt.LatestVersionFor(context.Background(), c.h, c.program)
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q, %v; want %q", c.name, got, err, c.want)
+		}
+	}
+	for _, h := range []Harness{Cursor, OpenCode2, Fake} {
+		if _, err := rt.LatestVersionFor(context.Background(), h, nvm); !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%s: %v, want ErrUnsupported", h, err)
+		}
+	}
+}
+
+func TestLatestVersionForContext(t *testing.T) {
+	t.Parallel()
+	nvm := copyLayout(t, t.TempDir(), "bin/claude", "lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := registryRuntime(srv).LatestVersionFor(ctx, Claude, nvm); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+// A release cache that is keyed by the release source is right only while
+// an npm feed reads the package itself.
+func TestRecipeNPMBaseIsPackage(t *testing.T) {
+	t.Parallel()
+	for h := range installRecipes {
+		r, _ := Recipe(h)
+		if r.Download != nil && r.Download.Source == SourceNPM && r.Download.Base != r.Package {
+			t.Errorf("%s: npm feed %q, package %q", h, r.Download.Base, r.Package)
+		}
 	}
 }
 

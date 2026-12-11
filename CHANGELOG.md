@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.20.0] - 2026-12-11
+
+### Added
+
+- `Runtime.LatestVersionFor` gives the newest release of an installed copy. An npm copy (the program is inside `node_modules/<Package>/`, also through a symlink) reads the npm `latest` tag. The vendor update of that copy can reach this version. Other copies read the source of the recipe, as `Runtime.LatestVersion` does.
+- `InstallRecipe.ReleaseSource` names the source that holds the newest version of a copy.
+
+### Fixed
+
+- The comment of `Detection.Path` said that the path is resolved. It is the path that PATH finds, with no symlink resolution.
+
 ## [v0.19.0] - 2026-12-07
 
 ### Added
