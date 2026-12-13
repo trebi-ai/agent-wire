@@ -1,0 +1,10 @@
+{
+  "account": {
+    "type": "chatgpt",
+    "email": "user@example.com",
+    "planType": "plus",
+    "workspaceName": null
+  },
+  "requiresOpenaiAuth": true,
+  "userId": "user-test0000000000000000"
+}

@@ -5,7 +5,10 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -81,13 +84,15 @@ func (d claudeDriver) start(ctx context.Context, req StartRequest, resume bool) 
 			return nil, fmt.Errorf("claude: write prompt: %w", err)
 		}
 	}
-	return &claudeSession{Session: s, p: proto}, nil
+	return &claudeSession{Session: s, p: proto, login: newLoginFacts(Claude, l.env)}, nil
 }
 
 // claudeSession adds the model and steer calls to the wire session.
 type claudeSession struct {
 	*wire.Session
 	p *claudeProtocol
+	// login holds the login facts of the start, with no token value.
+	login loginFacts
 }
 
 // Models returns the models the initialize reply offered.
@@ -111,6 +116,22 @@ func (s *claudeSession) ReadLimits(ctx context.Context) (Limits, error) {
 		return Limits{}, fmt.Errorf("%w: claude get_usage needs a newer CLI", ErrUnsupported)
 	}
 	return s.p.readLimits(ctx, true)
+}
+
+// ReadAccount implements SessionAccount. The account comes from the login of
+// the start, and the limits from get_usage with detached: true.
+func (s *claudeSession) ReadAccount(ctx context.Context) (Account, error) {
+	if err := s.p.awaitInit(ctx); err != nil {
+		return Account{}, err
+	}
+	if !s.p.hasCapability(claudeCapUsageDetached) {
+		return Account{}, fmt.Errorf("%w: claude get_usage needs a newer CLI", ErrUnsupported)
+	}
+	a := s.login.claudeAccount()
+	if err := a.setLimits(claudeAccountLimits(s.p.readLimits(ctx, true))); err != nil {
+		return Account{}, err
+	}
+	return a, nil
 }
 
 // claudeAliases are the model aliases the Claude Code docs list. The lister
@@ -159,6 +180,67 @@ func (d claudeDriver) ReadLimits(ctx context.Context, q ModelQuery) (Limits, err
 		return Limits{}, err
 	}
 	return out, nil
+}
+
+// ReadAccount implements AccountReader. The login comes from the env token,
+// else from oauthAccount in .claude.json. The plan and the limits come from
+// one get_usage probe.
+func (d claudeDriver) ReadAccount(ctx context.Context, q ModelQuery) (Account, error) {
+	a := newLoginFacts(Claude, q.launchEnv(Claude)).claudeAccount()
+	err := d.probe(ctx, q, "account", func(ctx context.Context, p *claudeProtocol) error {
+		if _, err := p.initialize(ctx); err != nil {
+			return err
+		}
+		return a.setLimits(claudeAccountLimits(p.readLimits(ctx, false)))
+	})
+	if err != nil {
+		return Account{}, err
+	}
+	return a, nil
+}
+
+// claudeAccountLimits keeps the account of a CLI without get_usage: the
+// limits are nil, not an error.
+func claudeAccountLimits(l Limits, err error) (Limits, error) {
+	if errors.Is(err, ErrUnsupported) {
+		return l, fmt.Errorf("%w: %w", ErrLimitsUnavailable, err)
+	}
+	return l, err
+}
+
+// claudeAccount is the account of the login facts: the env token, else the
+// oauthAccount of .claude.json in the config dir. The default config dir
+// keeps the file in the user's home folder.
+func (f loginFacts) claudeAccount() Account {
+	if f.hasToken {
+		return f.token
+	}
+	a := Account{Harness: Claude, Login: LoginUnknown}
+	dir := f.dir
+	if dir == "" {
+		dir, _ = os.UserHomeDir()
+	}
+	if org, account, ok := claudeOAuthAccount(dir); ok {
+		a.ID, a.Login = vendorAccountID(Claude, org, account), LoginSubscription
+	}
+	return a
+}
+
+// claudeOAuthAccount reads the organization and account UUIDs of
+// <dir>/.claude.json. It reads no other key.
+func claudeOAuthAccount(dir string) (org, account string, ok bool) {
+	if dir == "" {
+		return "", "", false
+	}
+	var f struct {
+		OAuthAccount struct {
+			OrganizationUUID string `json:"organizationUuid"`
+			AccountUUID      string `json:"accountUuid"`
+		} `json:"oauthAccount"`
+	}
+	readJSON(filepath.Join(dir, ".claude.json"), &f)
+	a := f.OAuthAccount
+	return a.OrganizationUUID, a.AccountUUID, a.AccountUUID != ""
 }
 
 // probe starts a short-lived claude with no MCP servers and runs fn on it.
@@ -994,10 +1076,10 @@ func claudeWindow(name string) LimitWindow {
 // is an object with a numeric utilization (0-100). Null keys and extra_usage
 // are not windows.
 func claudeUsageLimits(res map[string]any) (Limits, error) {
-	if avail, ok := res["rate_limits_available"].(bool); ok && !avail {
-		return Limits{}, ErrLimitsUnavailable
-	}
 	out := Limits{Plan: str(res["subscription_type"])}
+	if avail, ok := res["rate_limits_available"].(bool); ok && !avail {
+		return Limits{Plan: out.Plan}, ErrLimitsUnavailable
+	}
 	raw, _ := res["rate_limits"].(map[string]any)
 	for name, v := range raw {
 		w, _ := v.(map[string]any)
@@ -1181,10 +1263,12 @@ func flattenContent(v any) string {
 
 // ensure the Claude session has the optional capabilities.
 var (
-	_ ModelLister   = claudeDriver{}
-	_ LimitsReader  = claudeDriver{}
-	_ SessionLimits = (*claudeSession)(nil)
-	_ ModelSetter   = (*claudeSession)(nil)
-	_ SessionModels = (*claudeSession)(nil)
-	_ Steerer       = (*claudeSession)(nil)
+	_ ModelLister    = claudeDriver{}
+	_ LimitsReader   = claudeDriver{}
+	_ SessionLimits  = (*claudeSession)(nil)
+	_ AccountReader  = claudeDriver{}
+	_ SessionAccount = (*claudeSession)(nil)
+	_ ModelSetter    = (*claudeSession)(nil)
+	_ SessionModels  = (*claudeSession)(nil)
+	_ Steerer        = (*claudeSession)(nil)
 )

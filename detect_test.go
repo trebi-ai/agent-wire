@@ -136,6 +136,7 @@ func TestDetectFeaturesTable(t *testing.T) {
 				Attachments: true, Resume: true, Permissions: true,
 				Models: true, SetModel: true, Steer: true,
 				Limits: true, SessionLimits: true,
+				Account: true, SessionAccount: true,
 			},
 		},
 		{
@@ -145,6 +146,7 @@ func TestDetectFeaturesTable(t *testing.T) {
 				Attachments: true, Resume: true, Permissions: true,
 				Models: true, SetModel: true, Steer: true,
 				Limits: true, SessionLimits: true,
+				Account: true, SessionAccount: true,
 			},
 		},
 		{
@@ -204,6 +206,7 @@ func TestDetectFeaturesTable(t *testing.T) {
 				Attachments: false, Resume: true, Permissions: true,
 				Models: true, SetModel: true, Steer: true,
 				Limits: true, SessionLimits: true,
+				Account: true, SessionAccount: true,
 			},
 		},
 	}

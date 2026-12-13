@@ -288,6 +288,18 @@ Added in v0.18.0. The fixtures are in `testdata/claude/`.
 | `omp usage --json` | omp | confirmed omp 18.12.6 (2026-12-04): `reports[]` with `provider` and `limits[]` (`window.durationMs`, `window.resetsAt` in ms, `amount.usedFraction` 0–1). An OAuth provider has a suffix (`xai-oauth`). `--provider xai` returns no report, so the library reads all providers and filters. The default model comes from `omp config get modelRoles --json` (`value.default`, `<provider>/<model>`) |
 | Limit read | Cursor, Pi, Gemini, OpenCode | none. `Runtime.Limits` returns `ErrUnsupported` |
 
+## Accounts
+
+Added in v0.21.0. The fixtures are in `testdata/claude/`, `testdata/codex/` and `testdata/acp/grok/`.
+
+| Feature | Harness | Result |
+|---|---|---|
+| `oauthAccount` in `.claude.json` | Claude | verified in code (2026-12-13): the file has `accountUuid`, `organizationUuid`, `emailAddress` and other keys. With `CLAUDE_CONFIG_DIR`, the file is `<dir>/.claude.json`. The library reads only the two UUIDs. `claude auth status` gives no account UUID, and gives no identity with `CLAUDE_CODE_OAUTH_TOKEN` |
+| `account/read` | Codex | verified in code with `codex app-server generate-json-schema` on codex-cli 0.177.4 (2026-12-13): the reply has `account` (`{"type":"chatgpt","email","planType","workspaceName"}`, `{"type":"apiKey"}`, `amazonBedrock` or `gcp`, or null), `requiresOpenaiAuth` and `userId`. Only the experimental API adds `workspaceRouting.chatgptAccountId`; the library does not ask for it. A live call with a stale ChatGPT login gives `account: null`. A live call with a chatgpt login is not run: `AGENTWIRE_LIVE=codex go test -tags live -run TestLiveAccount ./live` |
+| `tokens.account_id` in `auth.json` | Codex | verified in code (2026-12-13): `auth.json` has `tokens.account_id` and `OPENAI_API_KEY`. That this id is the same as the ChatGPT account id of the vendor is not run: `AGENTWIRE_LIVE=codex go test -tags live -run TestLiveAccount ./live` |
+| `team_id` and `user_id` in `auth.json` | grok | verified in code (2026-12-13): the first key `https://auth.x.ai::<client>` has `user_id`, `team_id`, `principal_id` and `auth_mode` (`oidc`). That the ids stay the same after a new login is not run: `AGENTWIRE_LIVE=grok go test -tags live -run TestLiveAccount ./live` |
+| Account id | omp | none. `omp usage --json` gives no account id. `metadata.planType` of the provider report gives the plan |
+
 ## fake
 
 | Item | Value |

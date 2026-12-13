@@ -65,13 +65,21 @@ func (d codexDriver) start(ctx context.Context, req StartRequest, resume bool) (
 			return nil, fmt.Errorf("codex: write prompt: %w", err)
 		}
 	}
-	return &codexSession{Session: s, p: proto}, nil
+	return &codexSession{Session: s, p: proto, login: newLoginFacts(Codex, l.env)}, nil
 }
 
 // codexSession adds the model and steer calls to the wire session.
 type codexSession struct {
 	*wire.Session
 	p *codexProtocol
+	// login holds the login facts of the start, with no token value.
+	login loginFacts
+}
+
+// ReadAccount implements SessionAccount. It sends account/read and
+// account/rateLimits/read on the live client.
+func (s *codexSession) ReadAccount(ctx context.Context) (Account, error) {
+	return s.login.codexReadAccount(ctx, s.p.client)
 }
 
 // ReadLimits implements SessionLimits. It sends account/rateLimits/read on
@@ -135,6 +143,122 @@ func (d codexDriver) ReadLimits(ctx context.Context, q ModelQuery) (Limits, erro
 		return Limits{}, err
 	}
 	return out, nil
+}
+
+// ReadAccount implements AccountReader. One `codex app-server` probe sends
+// account/read and account/rateLimits/read.
+func (d codexDriver) ReadAccount(ctx context.Context, q ModelQuery) (Account, error) {
+	login := newLoginFacts(Codex, q.launchEnv(Codex))
+	var out Account
+	err := d.probe(ctx, q, "account", limitsProbeTimeout, func(ctx context.Context, client *jsonrpc.Client) error {
+		var err error
+		out, err = login.codexReadAccount(ctx, client)
+		return err
+	})
+	if err != nil {
+		return Account{}, err
+	}
+	return out, nil
+}
+
+// codexReadAccount sends account/read, then account/rateLimits/read. A
+// JSON-RPC error on account/read leaves only the login files.
+func (f loginFacts) codexReadAccount(ctx context.Context, client *jsonrpc.Client) (Account, error) {
+	raw, err := client.Call(ctx, "account/read", map[string]any{}, limitsProbeTimeout)
+	var rpcErr *jsonrpc.Error
+	if err != nil && !errors.As(err, &rpcErr) {
+		return Account{}, err
+	}
+	a := f.codexAccount(raw, err == nil)
+	if err := a.setLimits(codexReadLimits(ctx, client)); err != nil {
+		return Account{}, err
+	}
+	return a, nil
+}
+
+// codexAccount builds the account from the account/read reply and the login
+// files. The reply gives the login type and the plan. The ChatGPT account id
+// comes from the reply when it has one, else from auth.json. With no reply,
+// auth.json and then the env token give the account.
+func (f loginFacts) codexAccount(raw json.RawMessage, replied bool) Account {
+	a := Account{Harness: Codex, Login: LoginUnknown}
+	fileID, keyID := codexAuthAccount(f.home())
+	if !replied {
+		switch {
+		case fileID != "":
+			a.ID, a.Login = vendorAccountID(Codex, fileID), LoginSubscription
+		case keyID != "":
+			a.ID, a.Login = keyID, LoginAPIKey
+		case f.hasToken:
+			a.ID, a.Login = f.token.ID, f.token.Login
+		}
+		return a
+	}
+	login, plan, accountID := codexAccount(raw)
+	a.Login, a.Plan = login, plan
+	switch login {
+	case LoginSubscription:
+		if id := cmp.Or(accountID, fileID); id != "" {
+			a.ID = vendorAccountID(Codex, id)
+		}
+	case LoginAPIKey:
+		a.ID = keyID
+		if f.hasToken {
+			a.ID = f.token.ID
+		}
+	}
+	return a
+}
+
+// codexAccount reads the account/read reply. The reply has the ChatGPT
+// account id only in workspaceRouting, which the app-server sends to a client
+// with the experimental API.
+func codexAccount(raw json.RawMessage) (login LoginKind, plan, accountID string) {
+	var r struct {
+		Account *struct {
+			Type     string `json:"type"`
+			PlanType string `json:"planType"`
+		} `json:"account"`
+		WorkspaceRouting *struct {
+			ChatgptAccountID string `json:"chatgptAccountId"`
+		} `json:"workspaceRouting"`
+	}
+	if json.Unmarshal(raw, &r) != nil || r.Account == nil {
+		return LoginUnknown, "", ""
+	}
+	switch r.Account.Type {
+	case "chatgpt":
+		login = LoginSubscription
+	case "apiKey":
+		login = LoginAPIKey
+	default:
+		login = LoginUnknown
+	}
+	if r.Account.PlanType != "unknown" {
+		plan = r.Account.PlanType
+	}
+	if r.WorkspaceRouting != nil {
+		accountID = r.WorkspaceRouting.ChatgptAccountID
+	}
+	return login, plan, accountID
+}
+
+// codexAuthAccount reads <dir>/auth.json: the ChatGPT account id, and the
+// ID of the saved API key. It hashes the key at once and never returns it.
+func codexAuthAccount(dir string) (accountID, keyID string) {
+	var f struct {
+		APIKey string `json:"OPENAI_API_KEY"`
+		Tokens struct {
+			AccountID string `json:"account_id"`
+		} `json:"tokens"`
+	}
+	if dir == "" || !readJSON(filepath.Join(dir, "auth.json"), &f) {
+		return "", ""
+	}
+	if f.APIKey != "" {
+		keyID = tokenAccountID(Codex, f.APIKey)
+	}
+	return f.Tokens.AccountID, keyID
 }
 
 // codexReadLimits sends account/rateLimits/read. A JSON-RPC error means that
@@ -1061,11 +1185,13 @@ func codexExitCode(v any) *int {
 
 // ensure the Codex session has the optional capabilities.
 var (
-	_ ModelLister   = codexDriver{}
-	_ LimitsReader  = codexDriver{}
-	_ SessionLimits = (*codexSession)(nil)
-	_ ModelSetter   = (*codexSession)(nil)
-	_ Steerer       = (*codexSession)(nil)
+	_ ModelLister    = codexDriver{}
+	_ LimitsReader   = codexDriver{}
+	_ SessionLimits  = (*codexSession)(nil)
+	_ AccountReader  = codexDriver{}
+	_ SessionAccount = (*codexSession)(nil)
+	_ ModelSetter    = (*codexSession)(nil)
+	_ Steerer        = (*codexSession)(nil)
 )
 
 // codexRateLimitSnapshot is the app-server RateLimitSnapshot.

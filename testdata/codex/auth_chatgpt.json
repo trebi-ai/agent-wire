@@ -1,0 +1,10 @@
+{
+  "OPENAI_API_KEY": null,
+  "tokens": {
+    "id_token": "test-id-token",
+    "access_token": "test-access-token",
+    "refresh_token": "test-refresh-token",
+    "account_id": "99999999-8888-4777-8666-555555555555"
+  },
+  "last_refresh": "2026-12-01T10:00:00Z"
+}

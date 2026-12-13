@@ -1,12 +1,15 @@
 package agentwire
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/trebi-ai/agent-wire/internal/proc"
 	"github.com/trebi-ai/agent-wire/internal/wire"
@@ -22,6 +25,14 @@ const FakeModelsEnv = "AGENTWIRE_FAKE_MODELS"
 // FakeLimitsEnv holds the fake plan limits as a JSON Limits object, or the
 // word "unavailable". It is used when FakeDriver.Limits is nil.
 const FakeLimitsEnv = "AGENTWIRE_FAKE_LIMITS"
+
+// FakeAccountEnv holds the fake account as a JSON Account object, or the
+// word "unavailable". It is used when FakeDriver.Account is nil.
+const FakeAccountEnv = "AGENTWIRE_FAKE_ACCOUNT"
+
+// FakeAccountID is the account ID that the fake driver gives when the legacy
+// limits or the word "unavailable" set its account.
+const FakeAccountID = "fake-6201c5acdccf18f5ed4a"
 
 // DefaultFakeScript emits a tiny assistant turn and a success result.
 //
@@ -54,6 +65,9 @@ type FakeDriver struct {
 	ModelList []ModelInfo
 	// Limits is the result of ReadLimits. Nil reads FakeLimitsEnv.
 	Limits *Limits
+	// Account is the result of ReadAccount. Nil reads FakeAccountEnv, then
+	// the legacy Limits and FakeLimitsEnv.
+	Account *Account
 	// NoSteer makes every steer fail with ErrUnsupported, so Send holds a
 	// prompt during a turn and sends it after the result.
 	NoSteer bool
@@ -112,6 +126,91 @@ func fakeLimits(l *Limits) (Limits, error) {
 	return out, nil
 }
 
+// ReadAccount implements AccountReader. It reads, in this order: Account,
+// FakeAccountEnv in q.Env and then in the process env, and the legacy Limits
+// and FakeLimitsEnv. The word "unavailable" gives an account with nil Limits.
+// No value gives ErrUnsupported.
+func (f FakeDriver) ReadAccount(_ context.Context, q ModelQuery) (Account, error) {
+	return fakeAccount{account: f.Account, limits: f.Limits, env: fakeEnv(q.Env)}.read()
+}
+
+// fakeAccount holds the account sources of the fake driver or of one fake
+// session.
+type fakeAccount struct {
+	account *Account
+	limits  *Limits
+	// env holds only the fake account keys of a request env.
+	env map[string]string
+}
+
+// fakeEnv keeps the fake account keys of env.
+func fakeEnv(env map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, k := range []string{FakeAccountEnv, FakeLimitsEnv} {
+		if v := env[k]; v != "" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// get gives the value of key: the request env, then the process env.
+func (f fakeAccount) get(key string) string {
+	if v := f.env[key]; v != "" {
+		return v
+	}
+	return os.Getenv(key)
+}
+
+func (f fakeAccount) read() (Account, error) {
+	now := time.Now().UTC()
+	if f.account != nil {
+		a := *f.account
+		if a.Limits != nil {
+			l := *a.Limits
+			l.Windows = slices.Clone(l.Windows)
+			a.Limits = &l
+		}
+		a.Harness = cmp.Or(a.Harness, Fake)
+		a.ReadAt = now
+		return a, nil
+	}
+	unavailable := Account{ID: FakeAccountID, Harness: Fake, Login: LoginAPIKey, ReadAt: now}
+	switch raw := f.get(FakeAccountEnv); raw {
+	case "":
+	case "unavailable":
+		return unavailable, nil
+	default:
+		var a Account
+		if err := json.Unmarshal([]byte(raw), &a); err != nil {
+			return Account{}, fmt.Errorf("fake: %s: %w", FakeAccountEnv, err)
+		}
+		a.Harness = cmp.Or(a.Harness, Fake)
+		a.ReadAt = now
+		return a, nil
+	}
+	l := f.limits
+	if l == nil {
+		switch raw := f.get(FakeLimitsEnv); raw {
+		case "":
+			return Account{}, fmt.Errorf("%w: fake reads no account", ErrUnsupported)
+		case "unavailable":
+			return unavailable, nil
+		default:
+			l = &Limits{}
+			if err := json.Unmarshal([]byte(raw), l); err != nil {
+				return Account{}, fmt.Errorf("fake: %s: %w", FakeLimitsEnv, err)
+			}
+		}
+	}
+	a := Account{ID: FakeAccountID, Harness: Fake, Login: LoginSubscription}
+	if err := a.setLimits(*l, nil); err != nil {
+		return Account{}, err
+	}
+	a.Limits.Windows = slices.Clone(a.Limits.Windows)
+	return a, nil
+}
+
 func (f FakeDriver) start(ctx context.Context, req StartRequest) (Session, error) {
 	script := f.Script
 	if script == "" {
@@ -143,14 +242,23 @@ func (f FakeDriver) start(ctx context.Context, req StartRequest) (Session, error
 			return nil, err
 		}
 	}
-	return &fakeSession{Session: s, p: proto, limits: f.Limits}, nil
+	return &fakeSession{Session: s, p: proto, limits: f.Limits,
+		account: fakeAccount{account: f.Account, limits: f.Limits, env: fakeEnv(req.Env)}}, nil
 }
 
 // fakeSession adds the model and steer calls to the wire session.
 type fakeSession struct {
 	*wire.Session
-	p      *fakeProtocol
-	limits *Limits
+	p       *fakeProtocol
+	limits  *Limits
+	account fakeAccount
+}
+
+// ReadAccount implements SessionAccount with the order of
+// FakeDriver.ReadAccount. The env of the start request takes the place of
+// ModelQuery.Env.
+func (s *fakeSession) ReadAccount(context.Context) (Account, error) {
+	return s.account.read()
 }
 
 // ReadLimits implements SessionLimits with the result of FakeDriver.ReadLimits.
@@ -295,9 +403,11 @@ func (*fakeProtocol) Exit(code int, err error, stderr string) []Event {
 
 // ensure the fake session has every optional capability.
 var (
-	_ ModelLister   = FakeDriver{}
-	_ LimitsReader  = FakeDriver{}
-	_ SessionLimits = (*fakeSession)(nil)
-	_ ModelSetter   = (*fakeSession)(nil)
-	_ Steerer       = (*fakeSession)(nil)
+	_ ModelLister    = FakeDriver{}
+	_ LimitsReader   = FakeDriver{}
+	_ SessionLimits  = (*fakeSession)(nil)
+	_ AccountReader  = FakeDriver{}
+	_ SessionAccount = (*fakeSession)(nil)
+	_ ModelSetter    = (*fakeSession)(nil)
+	_ Steerer        = (*fakeSession)(nil)
 )

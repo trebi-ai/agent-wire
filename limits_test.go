@@ -295,23 +295,35 @@ func TestClaudeSessionReadLimits(t *testing.T) {
 	}
 }
 
-// lmTestCodexScript writes a codex stub that answers initialize and answers
-// account/rateLimits/read with a JSON-RPC error.
-func lmTestCodexScript(t *testing.T) string {
+// lmTestCodexScript writes a codex stub that answers initialize,
+// account/read and account/rateLimits/read. account and limits name a
+// fixture under testdata/codex, or "error" for a JSON-RPC error.
+func lmTestCodexScript(t *testing.T, account, limits string) string {
 	t.Helper()
 	rtTestSkipWithoutShell(t)
-	script := `#!/bin/sh
+	reply := func(name string) string {
+		if name == "error" {
+			return `printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32600,"message":"chatgpt login required"}}\n' "$id"`
+		}
+		abs, err := filepath.Abs(filepath.Join("testdata", "codex", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf(`printf '{"jsonrpc":"2.0","id":%%s,"result":%%s}\n' "$id" "$(tr -d '\n' < %q)"`, abs)
+	}
+	script := fmt.Sprintf(`#!/bin/sh
 case "$1" in
 --version) echo 'codex-cli 0.159.3'; exit 0;;
 esac
 while IFS= read -r line; do
-  id=$(printf '%s' "$line" | sed 's/.*"id":\([^,}]*\).*/\1/')
+  id=$(printf '%%s' "$line" | sed 's/.*"id":\([^,}]*\).*/\1/')
   case "$line" in
-  *'"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id";;
-  *'"account/rateLimits/read"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32600,"message":"chatgpt login required"}}\n' "$id";;
+  *'"initialize"'*) printf '{"jsonrpc":"2.0","id":%%s,"result":{}}\n' "$id";;
+  *'"account/read"'*) %s;;
+  *'"account/rateLimits/read"'*) %s;;
   esac
 done
-`
+`, reply(account), reply(limits))
 	bin := filepath.Join(t.TempDir(), "codex")
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -323,7 +335,7 @@ func TestCodexReadLimitsUnavailable(t *testing.T) {
 	t.Run("driver", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_, err := New(Options{}).Limits(ctx, Codex, ModelQuery{Binary: lmTestCodexScript(t)})
+		_, err := New(Options{}).Limits(ctx, Codex, ModelQuery{Binary: lmTestCodexScript(t, "error", "error")})
 		if !errors.Is(err, ErrLimitsUnavailable) || !strings.Contains(err.Error(), "chatgpt login required") {
 			t.Fatalf("limits error = %v", err)
 		}

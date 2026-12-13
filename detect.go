@@ -52,9 +52,17 @@ type Features struct {
 	// takes input during a running turn.
 	Steer bool
 	// Limits reports that Runtime.Limits can read the plan limits.
+	//
+	// Deprecated: use Account.
 	Limits bool
 	// SessionLimits reports that a live session implements SessionLimits.
+	//
+	// Deprecated: use SessionAccount.
 	SessionLimits bool
+	// Account reports that Runtime.Account reads the account.
+	Account bool
+	// SessionAccount reports that a live session implements SessionAccount.
+	SessionAccount bool
 }
 
 // Detection is the result of probing one harness on this machine.
@@ -99,9 +107,9 @@ var versionFloors = map[Harness]string{
 func featuresFor(h Harness) Features {
 	switch h {
 	case Claude:
-		return Features{MCPInject: MCPFlags, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, Permissions: true, Models: true, SetModel: true, Steer: true, Limits: true, SessionLimits: true}
+		return Features{MCPInject: MCPFlags, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, Permissions: true, Models: true, SetModel: true, Steer: true, Limits: true, SessionLimits: true, Account: true, SessionAccount: true}
 	case Codex:
-		return Features{MCPInject: MCPFlags, SkillsInject: SkillOverlay, Instructions: true, Attachments: true, Resume: true, Permissions: true, Models: true, SetModel: true, Steer: true, Limits: true, SessionLimits: true}
+		return Features{MCPInject: MCPFlags, SkillsInject: SkillOverlay, Instructions: true, Attachments: true, Resume: true, Permissions: true, Models: true, SetModel: true, Steer: true, Limits: true, SessionLimits: true, Account: true, SessionAccount: true}
 	case OpenCode, OpenCode2:
 		return Features{MCPInject: MCPFlags, SkillsInject: SkillOverlay, Instructions: true, Attachments: true, Resume: true, Permissions: true, Models: true, SetModel: true}
 	case Pi:
@@ -112,15 +120,15 @@ func featuresFor(h Harness) Features {
 		return Features{MCPInject: MCPSession, SkillsInject: SkillInstructions, Instructions: true, Attachments: true, Resume: true, Permissions: true, FS: true, Models: true, SetModel: true}
 	case OMP:
 		// Steer is advertised and proved by the live tier.
-		return Features{MCPInject: MCPSession, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, Permissions: true, FS: true, Models: true, SetModel: true, Steer: true, Limits: true}
+		return Features{MCPInject: MCPSession, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, Permissions: true, FS: true, Models: true, SetModel: true, Steer: true, Limits: true, Account: true}
 	case Grok:
 		// grok 1.0.70 does not send session/request_permission on stdio, so
 		// the permission policy has nothing to answer.
-		return Features{MCPInject: MCPSession, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, FS: true, Models: true, SetModel: true, Limits: true, SessionLimits: true}
+		return Features{MCPInject: MCPSession, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, FS: true, Models: true, SetModel: true, Limits: true, SessionLimits: true, Account: true, SessionAccount: true}
 	case Native:
 		return Features{MCPInject: MCPSession, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, Permissions: true, FS: true}
 	case Fake:
-		return Features{SkillsInject: SkillInstructions, Instructions: true, Resume: true, Permissions: true, Models: true, SetModel: true, Steer: true, Limits: true, SessionLimits: true}
+		return Features{SkillsInject: SkillInstructions, Instructions: true, Resume: true, Permissions: true, Models: true, SetModel: true, Steer: true, Limits: true, SessionLimits: true, Account: true, SessionAccount: true}
 	}
 	return Features{SkillsInject: SkillInstructions}
 }
@@ -322,7 +330,8 @@ func runProbe(ctx context.Context, bin string, args ...string) ([]byte, error) {
 }
 
 // authEnvKeys are the environment variables whose presence means a usable
-// login, per harness. The library never reads a value.
+// login, per harness. The library reads a value only to hash it into
+// Account.ID.
 var authEnvKeys = map[Harness][]string{
 	Claude:  {"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"},
 	Codex:   {"OPENAI_API_KEY"},

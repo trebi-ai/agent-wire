@@ -106,13 +106,15 @@ func (d acpDriver) start(ctx context.Context, req StartRequest, resume bool) (Se
 			return nil, err
 		}
 	}
-	return &acpSession{Session: s, p: proto}, nil
+	return &acpSession{Session: s, p: proto, login: newLoginFacts(d.kind.harness(), l.env)}, nil
 }
 
 // acpSession adds the model calls to the wire session.
 type acpSession struct {
 	*wire.Session
 	p *acpProtocol
+	// login holds the login facts of the start, with no token value.
+	login loginFacts
 }
 
 // Models returns the models the session open offered, with Default on the

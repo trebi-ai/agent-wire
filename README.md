@@ -107,7 +107,38 @@ func main() {
 
 A consumer MUST drain `Session.Events()` until the channel closes, or call `Session.Close`. `EventExit` is always the last event, and it is delivered even after `Close`. A consumer that stops reading without closing leaks the framing goroutine.
 
-## Plan limits
+## Accounts and plan limits
+
+`Runtime.Account(ctx, harness, ModelQuery)` reads the vendor account of a harness login. It gives an `Account`:
+
+- `ID`: a hash of the vendor account id, in the form `<harness>-<20 hex chars>`. It never contains the email or the token. It is empty when the library cannot find the account. Two machines with the same login give the same ID.
+- `Harness`: the harness that the caller asked for.
+- `Login`: a `LoginKind`: `subscription`, `api_key`, `token` or `unknown`.
+- `Plan`: the vendor plan name, for example `pro`. Empty when not known.
+- `Limits`: the plan limits (see below). Nil when the login gets no limit numbers, for example a saved key. This is not an error.
+- `ReadAt`: the UTC time of the read.
+
+The ID comes from these sources:
+
+| Harness | Source of the ID | Login |
+|---|---|---|
+| Claude | `organizationUuid` and `accountUuid` of `oauthAccount` in `.claude.json` | subscription |
+| Codex | the ChatGPT account id: `workspaceRouting.chatgptAccountId` of `account/read`, else `tokens.account_id` of `auth.json` | subscription, or api_key from `account/read` |
+| grok | `team_id` and `user_id` of the active account in `auth.json` | subscription when `auth_mode` is `oidc` |
+| omp | none: the ID is empty | unknown |
+| A token in the env | a hash of the token | token or api_key |
+
+The config dir follows the launch: `ModelQuery.Home`, then the home key in `ModelQuery.Env` (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`), then the same key in the process env, then the vendor default. A Claude config dir holds `.claude.json`. With no Claude config dir, the file is `~/.claude.json`.
+
+A token in the env wins over the login files. `TokenAccount(harness, env)` gives the account of the first token key of the harness with a value: Claude `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY` (api_key) and `CLAUDE_CODE_OAUTH_TOKEN` (token), Codex `OPENAI_API_KEY`, grok `XAI_API_KEY`. The ID is a hash of the token, so a product that puts a token into a session env can find the account of that session with the same call. The library never returns or keeps the token. A vendor id and a token never give the same ID.
+
+`Runtime.Account` starts a short-lived child, never caches, and times out after 15 seconds. Claude, Codex, grok and omp implement the optional driver interface `AccountReader`. A driver with only the old `LimitsReader` gives an account with an unknown login. Other harnesses return `ErrUnsupported`. A live session that implements the optional interface `SessionAccount` reads its account with `ReadAccount(ctx)` and starts no second process. It uses the login of its start. Claude, Codex and grok sessions implement it. A Claude CLI must list `get_usage_detached_v1`. `Features.Account` and `Features.SessionAccount` tell what a harness can do.
+
+The fake driver reads `FakeDriver.Account`, then `FakeAccountEnv` (`AGENTWIRE_FAKE_ACCOUNT`, a JSON `Account` or the word `unavailable`) in `ModelQuery.Env` or in the session env, then in the process env. Then it reads the old `FakeDriver.Limits` and `FakeLimitsEnv`, with the ID `FakeAccountID`.
+
+Deprecated since v0.21.0: `Runtime.Limits`, `LimitsReader`, `SessionLimits`, `Features.Limits` and `Features.SessionLimits`. Use `Runtime.Account`, `AccountReader`, `SessionAccount`, `Features.Account` and `Features.SessionAccount`. `Limits.Plan` is an old field: `Account.Plan` holds the plan. The old API keeps its behavior until a later minor release removes it.
+
+### Plan limits
 
 A session emits `EventLimits` when the harness reports the plan limits of the account. `Event.Limits` is a `*Limits`: `Plan`, `Rejected`, and `Windows`. Each `LimitWindow` has `Key` (`five_hour`, `daily`, `weekly`, `monthly`, or `custom`), `Scope` (for example `opus` or a Codex limit id), `Minutes`, `UsedPercent` (0–100), `Below`, and `ResetsAt` (zero when not known). When `Below` is above 0, the window is an upper bound: the use is below `Below` percent, and `UsedPercent` is 0. `WindowKey(minutes)` maps a window length to its key. A window is identified by its length, not by its position in the vendor frame.
 

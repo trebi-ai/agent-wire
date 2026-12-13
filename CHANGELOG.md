@@ -4,6 +4,28 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.21.0] - 2026-12-13
+
+### Added
+
+- `Account` is the vendor account behind a harness login: `ID`, `Harness`, `Login`, `Plan`, `Limits` and `ReadAt`. The ID is a hash of the vendor account id, in the form `<harness>-<20 hex chars>`. It never contains the email or the token. `Limits` is nil when the login gets no limit numbers.
+- `LoginKind` tells the login type: `LoginSubscription`, `LoginAPIKey`, `LoginToken` or `LoginUnknown`.
+- `Runtime.Account` reads the account of a harness login. Claude reads `oauthAccount` in `.claude.json`. Codex sends `account/read` and reads `tokens.account_id` in `auth.json`. grok reads `team_id` and `user_id` in `auth.json`. omp gives no ID. A token in the env gives the ID.
+- `AccountReader` is the driver capability and `SessionAccount` is the session capability. Claude, Codex and grok sessions implement `SessionAccount`.
+- `TokenAccount` gives the account of a login token or a key in an env. A product gets the same ID from the same token.
+- `Features.Account` and `Features.SessionAccount` report the account readers.
+- `FakeDriver.Account`, `FakeAccountEnv` and `FakeAccountID` set the account of the fake driver.
+
+### Changed
+
+- A Claude, grok or omp limits read now also gives the plan with `ErrLimitsUnavailable`. The omp reader gives the plan from `metadata.planType`.
+
+### Deprecated
+
+- `Runtime.Limits`, `LimitsReader` and `SessionLimits`. Use `Runtime.Account`, `AccountReader` and `SessionAccount`. Their behavior does not change.
+- `Features.Limits` and `Features.SessionLimits`. Use `Features.Account` and `Features.SessionAccount`.
+- `Limits.Plan`. `Account.Plan` holds the plan. Drivers fill `Limits.Plan` until the field goes away. The field has no `Deprecated:` mark, so a lint check does not stop on each use.
+
 ## [v0.20.0] - 2026-12-11
 
 ### Added

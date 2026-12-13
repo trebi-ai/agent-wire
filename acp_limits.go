@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,40 +43,136 @@ func (s *acpSession) ReadLimits(ctx context.Context) (Limits, error) {
 	return grokReadLimits(ctx, s.p.client)
 }
 
+// ReadAccount implements AccountReader. grok reads its login file and the
+// billing extension. omp has no account id: it reads only `omp usage`. The
+// other ACP agents return ErrUnsupported.
+func (d acpDriver) ReadAccount(ctx context.Context, q ModelQuery) (Account, error) {
+	switch d.kind {
+	case acpGrok:
+		a := newLoginFacts(Grok, q.launchEnv(Grok)).grokAccount()
+		err := d.grokProbe(ctx, q, "account", func(ctx context.Context, client *jsonrpc.Client) error {
+			return a.setLimits(grokAccountLimits(grokReadLimits(ctx, client)))
+		})
+		if err != nil {
+			return Account{}, err
+		}
+		return a, nil
+	case acpOMP:
+		a := Account{Harness: OMP, Login: LoginUnknown}
+		if err := a.setLimits(d.ompLimits(ctx, q)); err != nil {
+			return Account{}, err
+		}
+		return a, nil
+	}
+	return Account{}, fmt.Errorf("%w: %s reads no account", ErrUnsupported, d.kind)
+}
+
+// ReadAccount implements SessionAccount for grok. The account comes from the
+// login of the start, and the limits from the billing request on the live
+// connection.
+func (s *acpSession) ReadAccount(ctx context.Context) (Account, error) {
+	if s.p.kind != acpGrok {
+		return Account{}, fmt.Errorf("%w: %s reads no account in a session", ErrUnsupported, s.p.kind)
+	}
+	a := s.login.grokAccount()
+	if err := a.setLimits(grokAccountLimits(grokReadLimits(ctx, s.p.client))); err != nil {
+		return Account{}, err
+	}
+	return a, nil
+}
+
+// grokAccountLimits keeps the account of a grok without the billing request:
+// the limits are nil, not an error.
+func grokAccountLimits(l Limits, err error) (Limits, error) {
+	if errors.Is(err, ErrUnsupported) {
+		return l, fmt.Errorf("%w: %w", ErrLimitsUnavailable, err)
+	}
+	return l, err
+}
+
+// grokAccount is the account of the login facts: the env key, else the
+// active account of auth.json.
+func (f loginFacts) grokAccount() Account {
+	if f.hasToken {
+		return f.token
+	}
+	a := Account{Harness: Grok, Login: LoginUnknown}
+	team, user, mode := grokAuthAccount(f.home())
+	if team == "" && user == "" {
+		return a
+	}
+	a.ID = vendorAccountID(Grok, team, user)
+	if mode == "oidc" {
+		a.Login = LoginSubscription
+	}
+	return a
+}
+
+// grokAuthAccount reads the team id, the user id and the auth mode of the
+// active account in <dir>/auth.json: the first key in sort order, as in
+// readGrokCred.
+func grokAuthAccount(dir string) (teamID, userID, mode string) {
+	var f map[string]json.RawMessage
+	if dir == "" || !readJSON(filepath.Join(dir, "auth.json"), &f) {
+		return "", "", ""
+	}
+	for _, k := range slices.Sorted(maps.Keys(f)) {
+		var a struct {
+			TeamID   string `json:"team_id"`
+			UserID   string `json:"user_id"`
+			AuthMode string `json:"auth_mode"`
+		}
+		if json.Unmarshal(f[k], &a) != nil {
+			continue
+		}
+		return a.TeamID, a.UserID, a.AuthMode
+	}
+	return "", "", ""
+}
+
 func (d acpDriver) grokLimits(ctx context.Context, q ModelQuery) (Limits, error) {
-	dir, done, err := probeDir(q)
+	var out Limits
+	err := d.grokProbe(ctx, q, "limits", func(ctx context.Context, client *jsonrpc.Client) error {
+		read, err := grokReadLimits(ctx, client)
+		out = read
+		return err
+	})
 	if err != nil {
 		return Limits{}, err
+	}
+	return out, nil
+}
+
+// grokProbe starts a short-lived grok, sends initialize, and runs fn on the
+// client. what names the probe in error texts.
+func (d acpDriver) grokProbe(ctx context.Context, q ModelQuery, what string, fn func(context.Context, *jsonrpc.Client) error) error {
+	dir, done, err := probeDir(q)
+	if err != nil {
+		return err
 	}
 	defer done()
 	req := probeRequest(Grok, q, dir)
 	l, err := d.rt.prepare(ctx, &req, false)
 	if err != nil {
-		return Limits{}, err
+		return err
 	}
 	defer l.cleanup()
 	args, err := d.acpArgs(ctx, l, req, false)
 	if err != nil {
-		return Limits{}, err
+		return err
 	}
 	proto := newACPProtocol(d.rt, d.kind, req, l, false, false)
-	var out Limits
 	a := probeAdapter{
 		run: func(ctx context.Context, w *wire.Writer) error {
 			proto.SetWriter(w)
 			if _, err := proto.initialize(ctx); err != nil {
 				return err
 			}
-			read, err := grokReadLimits(ctx, proto.client)
-			out = read
-			return err
+			return fn(ctx, proto.client)
 		},
 		parse: func(line []byte) { proto.client.Handle(line) },
 	}
-	if err := d.rt.runProbe(ctx, Grok, "limits", l.bin, args, dir, l.env, a); err != nil {
-		return Limits{}, err
-	}
-	return out, nil
+	return d.rt.runProbe(ctx, Grok, what, l.bin, args, dir, l.env, a)
 }
 
 // grokReadLimits sends the billing request. An older grok without the
@@ -118,7 +217,7 @@ func grokBillingLimits(raw json.RawMessage) (Limits, error) {
 		return Limits{}, fmt.Errorf("grok billing: %w", err)
 	}
 	if b.Config.CreditUsagePercent == nil {
-		return Limits{}, fmt.Errorf("%w: grok gives no credit use for this login", ErrLimitsUnavailable)
+		return Limits{Plan: b.Tier}, fmt.Errorf("%w: grok gives no credit use for this login", ErrLimitsUnavailable)
 	}
 	p := b.Config.CurrentPeriod
 	start, _ := time.Parse(time.RFC3339Nano, p.Start)
@@ -199,12 +298,16 @@ var ompWindowMinutes = map[string]int{"5h": 300, "1d": 1440, "1w": 10080, "7d": 
 
 // ompUsageLimits keeps the reports of provider. omp names an OAuth account
 // with a suffix ("xai-oauth" for "xai"). Each window length gives one
-// window: the most used limit of that length.
+// window: the most used limit of that length. The plan is the first
+// metadata.planType of the reports.
 func ompUsageLimits(raw []byte, provider string) (Limits, error) {
 	var u struct {
 		Reports []struct {
 			Provider string `json:"provider"`
-			Limits   []struct {
+			Metadata struct {
+				PlanType string `json:"planType"`
+			} `json:"metadata"`
+			Limits []struct {
 				Window struct {
 					ID         string `json:"id"`
 					DurationMs int64  `json:"durationMs"`
@@ -224,6 +327,9 @@ func ompUsageLimits(raw []byte, provider string) (Limits, error) {
 	for _, r := range u.Reports {
 		if r.Provider != provider && !strings.HasPrefix(r.Provider, provider+"-") {
 			continue
+		}
+		if out.Plan == "" {
+			out.Plan = r.Metadata.PlanType
 		}
 		for _, lim := range r.Limits {
 			minutes := int(lim.Window.DurationMs / int64(time.Minute/time.Millisecond))
@@ -248,7 +354,13 @@ func ompUsageLimits(raw []byte, provider string) (Limits, error) {
 		}
 	}
 	if len(out.Windows) == 0 {
-		return Limits{}, fmt.Errorf("%w: omp gives no limits for %s", ErrLimitsUnavailable, provider)
+		return Limits{Plan: out.Plan}, fmt.Errorf("%w: omp gives no limits for %s", ErrLimitsUnavailable, provider)
 	}
 	return out, nil
 }
+
+// ensure the ACP driver and session have the account readers.
+var (
+	_ AccountReader  = acpDriver{}
+	_ SessionAccount = (*acpSession)(nil)
+)

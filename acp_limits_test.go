@@ -118,11 +118,11 @@ func TestOMPDefaultProvider(t *testing.T) {
 	}
 }
 
-// TestOMPReadLimits runs the reader against a scripted omp.
-func TestOMPReadLimits(t *testing.T) {
+// alTestOMPScript writes an omp stub that answers the model roles and the
+// usage report from the fixtures.
+func alTestOMPScript(t *testing.T) string {
+	t.Helper()
 	rtTestSkipWithoutShell(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	roles, err := filepath.Abs(filepath.Join("testdata", "acp", "omp", "model_roles.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +143,14 @@ esac
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	return bin
+}
+
+// TestOMPReadLimits runs the reader against a scripted omp.
+func TestOMPReadLimits(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	bin := alTestOMPScript(t)
 	got, err := New(Options{}).Limits(ctx, OMP, ModelQuery{Binary: bin})
 	if err != nil || len(got.Windows) != 3 {
 		t.Fatalf("limits = %+v, %v", got, err)

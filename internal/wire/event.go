@@ -178,6 +178,9 @@ type LimitWindow struct {
 // Limits is the plan limit state of the account behind a session.
 type Limits struct {
 	// Plan is the vendor plan name, for example "plus". Empty when not known.
+	//
+	// Old field: Account.Plan holds the plan. Drivers fill it until the
+	// field goes away.
 	Plan string
 	// Rejected reports that the harness refused the last request on a limit.
 	Rejected bool
