@@ -133,6 +133,9 @@ func TestSessionTextOnlyTurn(t *testing.T) {
 			sawFinal = true
 		case e.Type == agentwire.EventUsage:
 			sawUsage = true
+			if e.Usage == nil || e.Usage.Model == "" {
+				t.Errorf("usage event has no model: %+v", e.Usage)
+			}
 		case e.Type == agentwire.EventResult:
 			sawResult = e.Result != nil && e.Result.EndReason == "end_turn"
 		}

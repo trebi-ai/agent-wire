@@ -457,7 +457,8 @@ func (s *session) emitUsage(u Usage, turn int) {
 	s.usage.Reasoning += u.Reasoning
 	s.mu.Unlock()
 	s.emit(agentwire.Event{Type: agentwire.EventUsage, Turn: turn, At: time.Now().UTC(),
-		Usage: &agentwire.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheCreation: u.CacheWrite}})
+		Usage: &agentwire.Usage{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheCreation: u.CacheWrite,
+			Reasoning: u.Reasoning, Model: s.model.Name()}})
 }
 
 func (s *session) emit(e agentwire.Event) {
