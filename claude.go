@@ -72,6 +72,7 @@ func (d claudeDriver) start(ctx context.Context, req StartRequest, resume bool) 
 		args = append(args, "--permission-prompt-tool", "stdio")
 	}
 	proto := newClaudeProtocol(d.rt, req.Permissions)
+	proto.resumed = resume
 	s, err := d.rt.startWire(ctx, Claude, l, req, args, proto)
 	if err != nil {
 		return nil, err
@@ -312,6 +313,21 @@ type claudeProtocol struct {
 	turnActive bool
 	// costTotal is the last total_cost_usd. It counts all turns of the process.
 	costTotal float64
+	// initModel is the model of system/init.
+	initModel string
+	// open is the last count of the open message of each stream, keyed by
+	// parent_tool_use_id ("" for the main agent).
+	open map[string]Usage
+	// turnMsgs is the last count of each message id since the last result.
+	turnMsgs map[string]Usage
+	// modelTotals is the last modelUsage. It counts all turns of the process,
+	// and after a resume also the turns of the earlier processes.
+	modelTotals map[string]Usage
+	// pendingSince holds the model_usage_since_last_result of task
+	// notification results. The next turn gets them.
+	pendingSince map[string]Usage
+	// resumed is true when the process resumes a session.
+	resumed bool
 	// replies holds the waiters of the control requests this side sent.
 	replies waiter.Table[claudeReply]
 	// initID is the id of the initialize request; its reply carries models.
@@ -331,10 +347,14 @@ type claudeReply struct {
 
 func newClaudeProtocol(rt *Runtime, policy PermissionPolicy) *claudeProtocol {
 	return &claudeProtocol{
-		rt:      rt,
-		policy:  policy.Normalized(),
-		pending: map[string]json.RawMessage{},
-		tools:   map[string]string{},
+		rt:       rt,
+		policy:   policy.Normalized(),
+		pending:  map[string]json.RawMessage{},
+		tools:    map[string]string{},
+		open:     map[string]Usage{},
+		turnMsgs: map[string]Usage{},
+
+		pendingSince: map[string]Usage{},
 
 		initDone: make(chan struct{}),
 	}
@@ -731,6 +751,9 @@ func (p *claudeProtocol) parseSystem(m map[string]any) []Event {
 		ev := Event{Type: EventInit, SessionID: str(m["session_id"])}
 		if model := str(m["model"]); model != "" {
 			ev.Text = model
+			p.mu.Lock()
+			p.initModel = model
+			p.mu.Unlock()
 		}
 		return []Event{ev}
 	case "session_state_changed":
@@ -782,9 +805,40 @@ func (p *claudeProtocol) parseAssistant(m map[string]any) []Event {
 		}
 	}
 	if u := messageUsage(msg["usage"]); u != nil {
+		u = p.noteMessage(str(m["parent_tool_use_id"]), str(msg["id"]), str(msg["model"]), u)
 		out = append(out, Event{Type: EventUsage, Usage: u})
 	}
 	return out
+}
+
+// noteMessage sets the message id, model, and sub-agent of one usage count. A
+// frame with no id (message_delta) gets them from the open message of its
+// stream, and a frame with no cache split gets the split of the last count.
+func (p *claudeProtocol) noteMessage(parent, id, model string, u *Usage) *Usage {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if open, ok := p.open[parent]; ok && id == "" {
+		id = open.MessageID
+	}
+	var last Usage
+	seen := false
+	if id != "" {
+		last, seen = p.turnMsgs[id]
+		if open := p.open[parent]; !seen && open.MessageID == id {
+			last, seen = open, true
+		}
+	}
+	model = cmp.Or(model, u.Model)
+	if model == "" && seen {
+		model = last.Model
+	}
+	if seen && u.CacheCreation5m+u.CacheCreation1h == 0 {
+		claudeSetSplit(u, last.CacheCreation5m, last.CacheCreation1h)
+	}
+	u.MessageID, u.Model, u.ParentToolUseID = id, model, parent
+	p.open[parent] = *u
+	p.turnMsgs[id] = *u
+	return u
 }
 
 // toolStarted records the tool name and emits the start event.
@@ -825,6 +879,7 @@ func (p *claudeProtocol) parseUser(m map[string]any) []Event {
 			p.mu.Lock()
 			name := p.tools[id]
 			delete(p.tools, id)
+			delete(p.open, id)
 			p.mu.Unlock()
 			out = append(out, Event{Type: EventTool, Tool: &ToolEvent{
 				ID: id, Name: name, Kind: classifyToolName(name),
@@ -849,6 +904,7 @@ func (p *claudeProtocol) parseStreamEvent(m map[string]any) []Event {
 	if ev == nil {
 		return nil
 	}
+	parent := str(m["parent_tool_use_id"])
 	switch str(ev["type"]) {
 	case "content_block_delta":
 		delta, _ := ev["delta"].(map[string]any)
@@ -874,13 +930,19 @@ func (p *claudeProtocol) parseStreamEvent(m map[string]any) []Event {
 		msg, _ := ev["message"].(map[string]any)
 		if msg != nil {
 			if u := messageUsage(msg["usage"]); u != nil {
+				u = p.noteMessage(parent, str(msg["id"]), str(msg["model"]), u)
 				return []Event{{Type: EventUsage, Usage: u}}
 			}
 		}
 	case "message_delta":
 		if u := messageUsage(ev["usage"]); u != nil {
+			u = p.noteMessage(parent, "", "", u)
 			return []Event{{Type: EventUsage, Usage: u}}
 		}
+	case "message_stop":
+		p.mu.Lock()
+		delete(p.open, parent)
+		p.mu.Unlock()
 	}
 	return nil
 }
@@ -889,12 +951,18 @@ func (p *claudeProtocol) parseResult(m map[string]any) []Event {
 	subtype := str(m["subtype"])
 	isErr, _ := m["is_error"].(bool)
 	origin, _ := m["origin"].(map[string]any)
+	totals := claudeModelUsage(m["modelUsage"])
+	since := claudeModelUsage(m["model_usage_since_last_result"])
 	p.mu.Lock()
 	// The CLI closes a task notification with its own result before it
-	// answers the queued prompt. The turn is still open.
+	// answers the queued prompt. The turn is still open. Its tokens go into
+	// the next result.
 	if !isErr && str(origin["kind"]) == "task-notification" && messageUsage(m["usage"]) == nil && p.turnActive {
 		if cost, ok := m["total_cost_usd"].(float64); ok {
 			p.costTotal = cost
+		}
+		for model, u := range since {
+			p.pendingSince[model] = claudeUsageAdd(p.pendingSince[model], u)
 		}
 		p.mu.Unlock()
 		return []Event{{Type: EventStatus, Status: StatusRunning, Text: "task notification"}}
@@ -915,13 +983,38 @@ func (p *claudeProtocol) parseResult(m map[string]any) []Event {
 	} else {
 		res.Text = strings.TrimSpace(str(m["result"]))
 	}
-	if u := messageUsage(m["usage"]); u != nil {
-		res.Usage = *u
+	fallback := messageUsage(m["usage"])
+	p.mu.Lock()
+	// The first result after a resume has totals that also count the earlier
+	// processes. Only model_usage_since_last_result gives its change.
+	baseline := p.resumed && p.modelTotals == nil
+	models, msgSplit := p.turnModels(totals, since, baseline)
+	initModel := p.initModel
+	p.mu.Unlock()
+	switch {
+	case models != nil:
+		res.Models = models
+		res.Usage = claudeSumModels(models, initModel)
+		if fallback != nil && res.Usage.CacheCreation5m+res.Usage.CacheCreation1h == 0 {
+			claudeSetSplit(&res.Usage, fallback.CacheCreation5m, fallback.CacheCreation1h)
+		}
+	case fallback != nil:
+		res.Usage = *fallback
+		if res.Usage.CacheCreation5m+res.Usage.CacheCreation1h == 0 {
+			claudeSetSplit(&res.Usage, msgSplit.CacheCreation5m, msgSplit.CacheCreation1h)
+		}
 	}
 	if cost, ok := m["total_cost_usd"].(float64); ok {
 		p.mu.Lock()
 		res.Usage.CostUSD = cost
-		if cost >= p.costTotal {
+		switch {
+		case baseline && since != nil:
+			// total_cost_usd also counts the earlier processes.
+			res.Usage.CostUSD = 0
+			for _, u := range res.Models {
+				res.Usage.CostUSD += u.CostUSD
+			}
+		case cost >= p.costTotal:
 			res.Usage.CostUSD = cost - p.costTotal
 		}
 		p.costTotal = cost
@@ -1219,8 +1312,161 @@ func messageUsage(v any) *Usage {
 	if u.Input == 0 && u.Output == 0 && u.CacheRead == 0 && u.CacheCreation == 0 {
 		return nil
 	}
+	if cc, _ := m["cache_creation"].(map[string]any); cc != nil {
+		claudeSetSplit(u, int64(num(cc["ephemeral_5m_input_tokens"])), int64(num(cc["ephemeral_1h_input_tokens"])))
+	}
+	if d, _ := m["output_tokens_details"].(map[string]any); d != nil {
+		u.Reasoning = int64(num(d["thinking_tokens"]))
+	}
 	u.Model = str(m["model"])
 	return u
+}
+
+// claudeSetSplit sets the cache lifetime split of u. The sum stays at most
+// CacheCreation.
+func claudeSetSplit(u *Usage, m5, h1 int64) {
+	u.CacheCreation1h = max(min(h1, u.CacheCreation), 0)
+	u.CacheCreation5m = max(min(m5, u.CacheCreation-u.CacheCreation1h), 0)
+}
+
+// claudeModelUsage reads a modelUsage object: the usage of each model. It
+// returns nil when v is not an object.
+func claudeModelUsage(v any) map[string]Usage {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	out := make(map[string]Usage, len(m))
+	for model, raw := range m {
+		mu, _ := raw.(map[string]any)
+		if mu == nil {
+			continue
+		}
+		out[model] = Usage{
+			Input:           int64(num(mu["inputTokens"])),
+			Output:          int64(num(mu["outputTokens"])),
+			CacheRead:       int64(num(mu["cacheReadInputTokens"])),
+			CacheCreation:   int64(num(mu["cacheCreationInputTokens"])),
+			CacheCreation5m: int64(num(mu["cacheCreationEphemeral5mInputTokens"])),
+			CacheCreation1h: int64(num(mu["cacheCreationEphemeral1hInputTokens"])),
+			Reasoning:       int64(num(mu["thinkingTokens"])),
+			Model:           model,
+			CostUSD:         num(mu["costUSD"]),
+		}
+	}
+	return out
+}
+
+// turnModels gives the usage of each model for the turn that a result ends.
+// since is the change that the CLI reports. Without it, the change is the
+// totals minus the last totals; a counter that goes down starts a new count,
+// so the new totals are the change. With baseline, the totals only become
+// the base. It also gives the cache split of the messages of the turn, and
+// clears the turn state. Call with p.mu held.
+func (p *claudeProtocol) turnModels(totals, since map[string]Usage, baseline bool) ([]Usage, Usage) {
+	var msgSplit Usage
+	for _, u := range p.turnMsgs {
+		msgSplit.CacheCreation5m += u.CacheCreation5m
+		msgSplit.CacheCreation1h += u.CacheCreation1h
+	}
+	var turn map[string]Usage
+	switch {
+	case since != nil:
+		turn = since
+		for model, u := range p.pendingSince {
+			turn[model] = claudeUsageAdd(turn[model], u)
+		}
+	case totals != nil && !baseline:
+		turn = make(map[string]Usage, len(totals))
+		for model, t := range totals {
+			d := t
+			if prev, ok := p.modelTotals[model]; ok && !claudeUsageBelow(t, prev) {
+				d = claudeUsageSub(t, prev)
+			}
+			turn[model] = d
+		}
+	}
+	if totals != nil {
+		p.modelTotals = totals
+	}
+	out := make([]Usage, 0, len(turn))
+	for model, u := range turn {
+		if u.Input == 0 && u.Output == 0 && u.CacheRead == 0 && u.CacheCreation == 0 {
+			continue
+		}
+		if u.CacheCreation5m+u.CacheCreation1h == 0 {
+			var m5, h1 int64
+			for _, msg := range p.turnMsgs {
+				if msg.Model == model {
+					m5 += msg.CacheCreation5m
+					h1 += msg.CacheCreation1h
+				}
+			}
+			claudeSetSplit(&u, m5, h1)
+		}
+		u.Model = model
+		out = append(out, u)
+	}
+	clear(p.turnMsgs)
+	clear(p.pendingSince)
+	if len(out) == 0 {
+		return nil, msgSplit
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Model < out[j].Model })
+	return out, msgSplit
+}
+
+// claudeSumModels adds the counters of the models of one turn. Its model is
+// the init model when it is in the list, else the model with the most output.
+func claudeSumModels(models []Usage, initModel string) Usage {
+	var sum Usage
+	top := models[0]
+	for _, u := range models {
+		sum = claudeUsageAdd(sum, u)
+		if u.Output > top.Output {
+			top = u
+		}
+	}
+	sum.Model = top.Model
+	for _, u := range models {
+		if u.Model == initModel {
+			sum.Model = initModel
+		}
+	}
+	return sum
+}
+
+func claudeUsageAdd(a, b Usage) Usage {
+	a.Input += b.Input
+	a.Output += b.Output
+	a.CacheRead += b.CacheRead
+	a.CacheCreation += b.CacheCreation
+	a.CacheCreation5m += b.CacheCreation5m
+	a.CacheCreation1h += b.CacheCreation1h
+	a.Reasoning += b.Reasoning
+	a.CostUSD += b.CostUSD
+	a.Model = cmp.Or(a.Model, b.Model)
+	return a
+}
+
+func claudeUsageSub(a, b Usage) Usage {
+	a.Input -= b.Input
+	a.Output -= b.Output
+	a.CacheRead -= b.CacheRead
+	a.CacheCreation -= b.CacheCreation
+	a.CacheCreation5m -= b.CacheCreation5m
+	a.CacheCreation1h -= b.CacheCreation1h
+	a.Reasoning -= b.Reasoning
+	a.CostUSD -= b.CostUSD
+	return a
+}
+
+// claudeUsageBelow reports whether a counter of a is below the same counter
+// of b.
+func claudeUsageBelow(a, b Usage) bool {
+	return a.Input < b.Input || a.Output < b.Output || a.CacheRead < b.CacheRead ||
+		a.CacheCreation < b.CacheCreation || a.CacheCreation5m < b.CacheCreation5m ||
+		a.CacheCreation1h < b.CacheCreation1h || a.Reasoning < b.Reasoning || a.CostUSD < b.CostUSD
 }
 
 func num(v any) float64 {

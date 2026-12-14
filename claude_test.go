@@ -218,9 +218,10 @@ func cpTestClaudeMaps(p *claudeProtocol) (pending, tools int) {
 }
 
 // TestClaudeFixtureStreams replays every recorded fixture and pins the
-// invariants that hold for all of them: one init with a session id, exactly one
-// terminal result, tool events that keep their names, and a classified code on
-// every error result.
+// invariants that hold for all of them: one init with a session id, one
+// terminal result per result frame, tool events that keep their names, and a
+// classified code on every error result. In a recorded folder, each usage
+// event also names its message and model.
 func TestClaudeFixtureStreams(t *testing.T) {
 	t.Parallel()
 	paths := cpTestClaudeFixtures(t)
@@ -241,8 +242,21 @@ func TestClaudeFixtureStreams(t *testing.T) {
 				t.Fatalf("no init event with a session id: %+v", evs)
 			}
 
-			if got := cpTestCountEvents(evs, EventResult); got != 1 {
-				t.Fatalf("result events = %d, want 1", got)
+			frames := 0
+			for _, line := range cpTestClaudeLines(t, path) {
+				if strings.Contains(line, `"type":"result"`) {
+					frames++
+				}
+			}
+			if got := cpTestCountEvents(evs, EventResult); got != frames {
+				t.Fatalf("result events = %d, want %d", got, frames)
+			}
+			if strings.Count(path, "/") > 2 {
+				for _, e := range evs {
+					if e.Type == EventUsage && (e.Usage.MessageID == "" || e.Usage.Model == "") {
+						t.Fatalf("usage event has no message id or model: %+v", e.Usage)
+					}
+				}
 			}
 			res := cpTestFirstEvent(evs, EventResult)
 			if res.Result == nil {
@@ -1065,6 +1079,9 @@ func TestClaudeTaskNotificationResultKeepsTurn(t *testing.T) {
 	const notice = `{"type":"result","subtype":"success","is_error":false,"result":"","num_turns":0,"duration_api_ms":0,"origin":{"kind":"task-notification"},"usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0},"total_cost_usd":2.468,"session_id":"s1"}`
 	const noticeTokens = `{"type":"result","subtype":"success","is_error":false,"result":"","origin":{"kind":"task-notification"},"usage":{"input_tokens":5,"output_tokens":0},"total_cost_usd":2.468,"session_id":"s1"}`
 	const real = `{"type":"result","subtype":"success","is_error":false,"result":"done","usage":{"input_tokens":8,"output_tokens":2},"total_cost_usd":2.694,"session_id":"s1"}`
+	// The totals count the notice: its tokens go into the next turn.
+	const noticeModels = `{"type":"result","subtype":"success","is_error":false,"result":"","origin":{"kind":"task-notification"},"usage":{"input_tokens":0,"output_tokens":0},"modelUsage":{"m":{"inputTokens":5,"outputTokens":1}},"total_cost_usd":2.468,"session_id":"s1"}`
+	const realModels = `{"type":"result","subtype":"success","is_error":false,"result":"done","usage":{"input_tokens":8,"output_tokens":2},"modelUsage":{"m":{"inputTokens":13,"outputTokens":3}},"total_cost_usd":2.694,"session_id":"s1"}`
 	tests := []struct {
 		name        string
 		open        bool
@@ -1072,10 +1089,12 @@ func TestClaudeTaskNotificationResultKeepsTurn(t *testing.T) {
 		frame       string
 		wantResults int
 		wantStatus  int
+		wantInput   int64
 	}{
-		{name: "open turn", open: true, frame: notice, then: real, wantStatus: 1},
+		{name: "open turn", open: true, frame: notice, then: real, wantStatus: 1, wantInput: 8},
 		{name: "no open turn", frame: notice, wantResults: 1},
 		{name: "notice with tokens", open: true, frame: noticeTokens, wantResults: 1},
+		{name: "notice with model usage", open: true, frame: noticeModels, then: realModels, wantStatus: 1, wantInput: 13},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1114,8 +1133,8 @@ func TestClaudeTaskNotificationResultKeepsTurn(t *testing.T) {
 				t.Fatalf("final events = %+v", evs)
 			}
 			r := cpTestFirstEvent(evs, EventResult).Result
-			if math.Abs(r.Usage.CostUSD-0.226) > 1e-9 || r.Usage.Input != 8 {
-				t.Fatalf("usage = %+v, want cost 0.226 and input 8", r.Usage)
+			if math.Abs(r.Usage.CostUSD-0.226) > 1e-9 || r.Usage.Input != tc.wantInput {
+				t.Fatalf("usage = %+v, want cost 0.226 and input %d", r.Usage, tc.wantInput)
 			}
 			if proto.TurnActive() {
 				t.Fatal("turn still active after the real result")
