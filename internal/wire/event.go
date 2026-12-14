@@ -28,7 +28,11 @@ const (
 	EventResult EventType = "result"
 	// EventError is a classified failure (wire or process).
 	EventError EventType = "error"
-	// EventUsage carries token/cost counters.
+	// EventUsage is a live token count. It is not in addition to
+	// Result.Usage: add Result.Usage for a session total. Claude sends one
+	// call more than one time; keep the last event of each Usage.MessageID.
+	// Codex sends the thread total with no MessageID. OpenCode and ACP send
+	// one copy of the turn usage. pi sends one event per message.
 	EventUsage EventType = "usage"
 	// EventStatus is a coarse session status signal (busy/idle/compaction).
 	EventStatus EventType = "status"
@@ -140,11 +144,27 @@ type Decision struct {
 
 // Usage is token/cost accounting (vendor units).
 type Usage struct {
+	// Input does not include CacheRead or CacheCreation, when the harness
+	// tells them apart.
 	Input         int64
 	Output        int64
 	CacheRead     int64
 	CacheCreation int64
-	Model         string
+	// CacheCreation5m and CacheCreation1h split CacheCreation by cache
+	// lifetime. Their sum is at most CacheCreation. The rest has no known
+	// lifetime and stays only in CacheCreation.
+	CacheCreation5m int64
+	CacheCreation1h int64
+	// Reasoning is the part of Output that the model used for reasoning. It
+	// is not in addition to Output.
+	Reasoning int64
+	Model     string
+	// MessageID is the vendor id of one model call. Events with the same
+	// MessageID are newer counts of the same call: keep the last one.
+	MessageID string
+	// ParentToolUseID is the ToolEvent.ID of the sub-agent tool call that
+	// made the model call. It is empty for the main agent.
+	ParentToolUseID string
 	// CostUSD is the cost of one turn as the agent reports it; 0 when unknown.
 	CostUSD float64
 }
@@ -213,7 +233,12 @@ type Result struct {
 	IsError   bool
 	Text      string
 	SessionID string
-	Usage     Usage
+	// Usage is the exact usage of the turn. Add it up for a session total.
+	Usage Usage
+	// Models gives the usage of the turn for each model, when the harness
+	// reports it. Each item has Model set. The counters of the items add up
+	// to the counters of Usage.
+	Models    []Usage
 	EndReason string
 	// Code is the classified machine code of an error result.
 	Code string
