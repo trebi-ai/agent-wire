@@ -1128,6 +1128,7 @@ func (p *codexProtocol) noteTurnUsage(turnID string, last, total *Usage) {
 		p.turnUsage.Output += last.Output
 		p.turnUsage.CacheRead += last.CacheRead
 		p.turnUsage.CacheCreation += last.CacheCreation
+		p.turnUsage.Reasoning += last.Reasoning
 	}
 }
 
@@ -1147,7 +1148,8 @@ func codexTokenUsage(params map[string]any) (last, total *Usage) {
 }
 
 // codexBreakdown reads one TokenUsageBreakdown. It returns nil when every
-// counter is 0.
+// counter is 0. Codex counts the cached input also in inputTokens, and the
+// reasoning also in outputTokens; Input does not include the cached input.
 func codexBreakdown(m map[string]any) *Usage {
 	if m == nil {
 		return nil
@@ -1157,10 +1159,12 @@ func codexBreakdown(m map[string]any) *Usage {
 		Output:        int64(num(m["outputTokens"]) + num(m["output_tokens"])),
 		CacheRead:     int64(num(m["cachedInputTokens"]) + num(m["cached_input_tokens"])),
 		CacheCreation: int64(num(m["cacheWriteInputTokens"]) + num(m["cache_write_input_tokens"])),
+		Reasoning:     int64(num(m["reasoningOutputTokens"]) + num(m["reasoning_output_tokens"])),
 	}
 	if u.Input == 0 && u.Output == 0 && u.CacheRead == 0 && u.CacheCreation == 0 {
 		return nil
 	}
+	u.Input = max(u.Input-u.CacheRead, 0)
 	return u
 }
 
@@ -1172,6 +1176,7 @@ func codexUsageSub(a, b Usage) Usage {
 		Output:        sub(a.Output, b.Output),
 		CacheRead:     sub(a.CacheRead, b.CacheRead),
 		CacheCreation: sub(a.CacheCreation, b.CacheCreation),
+		Reasoning:     sub(a.Reasoning, b.Reasoning),
 	}
 }
 

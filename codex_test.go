@@ -384,21 +384,54 @@ func TestCodexItemEvents(t *testing.T) {
 }
 
 // TestCodexUsage maps the token usage notification. EventUsage carries the
-// thread total, which is cumulative.
+// thread total, which is cumulative. Input does not include the cached input.
 func TestCodexUsage(t *testing.T) {
 	peer, s, _ := coaTestStartCodex(t, StartRequest{}, coaTestCodexHandshake)
 	events := coaTestWatch(t, s.Events())
 
 	peer.notify("thread/tokenUsage/updated", map[string]any{"threadId": "thr_1", "turnId": "turn_1", "tokenUsage": map[string]any{
 		"last":  map[string]any{"inputTokens": 2, "outputTokens": 1, "cachedInputTokens": 0, "cacheWriteInputTokens": 0},
-		"total": map[string]any{"inputTokens": 11, "outputTokens": 4, "cachedInputTokens": 3, "cacheWriteInputTokens": 2},
+		"total": map[string]any{"inputTokens": 11, "outputTokens": 4, "cachedInputTokens": 3, "cacheWriteInputTokens": 2, "reasoningOutputTokens": 1},
 	}})
 	usage := events.next(EventUsage)
 	if usage.Usage == nil {
 		t.Fatalf("usage event: %+v", usage)
 	}
-	if usage.Usage.Input != 11 || usage.Usage.Output != 4 || usage.Usage.CacheRead != 3 || usage.Usage.CacheCreation != 2 {
-		t.Fatalf("usage counters: %+v", usage.Usage)
+	want := Usage{Input: 8, Output: 4, CacheRead: 3, CacheCreation: 2, Reasoning: 1}
+	if *usage.Usage != want {
+		t.Fatalf("usage counters: %+v, want %+v", *usage.Usage, want)
+	}
+}
+
+// TestCodexRecordedTokenUsage replays a recorded thread/tokenUsage/updated
+// frame. Its totalTokens is inputTokens plus outputTokens, so inputTokens
+// includes the cached input and outputTokens includes the reasoning.
+func TestCodexRecordedTokenUsage(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile("testdata/codex/token_usage.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var frame struct {
+		Params map[string]any `json:"params"`
+	}
+	if err := json.Unmarshal(b, &frame); err != nil {
+		t.Fatal(err)
+	}
+	tu, _ := frame.Params["tokenUsage"].(map[string]any)
+	for _, key := range []string{"last", "total"} {
+		raw, _ := tu[key].(map[string]any)
+		in, cached, out := num(raw["inputTokens"]), num(raw["cachedInputTokens"]), num(raw["outputTokens"])
+		if cached == 0 || cached > in || num(raw["totalTokens"]) != in+out || num(raw["reasoningOutputTokens"]) > out {
+			t.Fatalf("%s: the frame does not show the double count: %v", key, raw)
+		}
+	}
+	last, total := codexTokenUsage(frame.Params)
+	if want := (Usage{Input: 108, Output: 3, CacheRead: 36928, Reasoning: 1}); *last != want {
+		t.Fatalf("last = %+v, want %+v", *last, want)
+	}
+	if want := (Usage{Input: 37091, Output: 49, CacheRead: 36928, Reasoning: 43}); *total != want {
+		t.Fatalf("total = %+v, want %+v", *total, want)
 	}
 }
 
@@ -449,6 +482,18 @@ func TestCodexTurnUsage(t *testing.T) {
 	res = events.next(EventResult)
 	if !res.Result.IsError || res.Result.Usage != (Usage{}) {
 		t.Fatalf("turn 3 result: %+v", res.Result)
+	}
+
+	// Turn 4 reads the cache and reasons. The cached input comes off Input.
+	peer.notify("turn/started", map[string]any{"turn": map[string]any{"id": "turn_4"}})
+	peer.notify("thread/tokenUsage/updated", map[string]any{"threadId": "thr_1", "turnId": "turn_4", "tokenUsage": map[string]any{
+		"last":  map[string]any{"inputTokens": 100, "cachedInputTokens": 80, "outputTokens": 10, "reasoningOutputTokens": 6},
+		"total": map[string]any{"inputTokens": 500, "cachedInputTokens": 300, "outputTokens": 50, "reasoningOutputTokens": 6},
+	}})
+	peer.notify("turn/completed", map[string]any{"turn": map[string]any{"id": "turn_4", "status": "completed"}})
+	res = events.next(EventResult)
+	if want := (Usage{Input: 20, Output: 10, CacheRead: 80, Reasoning: 6}); res.Result.Usage != want {
+		t.Fatalf("turn 4 usage: %+v, want %+v", res.Result.Usage, want)
 	}
 }
 

@@ -1,0 +1,27 @@
+{
+  "method": "thread/tokenUsage/updated",
+  "params": {
+    "threadId": "thr_11111111",
+    "turnId": "turn_22222222",
+    "tokenUsage": {
+      "total": {
+        "totalTokens": 74068,
+        "inputTokens": 74019,
+        "cachedInputTokens": 36928,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 49,
+        "reasoningOutputTokens": 43
+      },
+      "last": {
+        "totalTokens": 37039,
+        "inputTokens": 37036,
+        "cachedInputTokens": 36928,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 3,
+        "reasoningOutputTokens": 1
+      },
+      "modelContextWindow": 258400
+    }
+  },
+  "emittedAtMs": 1797253508330
+}
