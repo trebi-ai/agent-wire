@@ -107,6 +107,32 @@ func main() {
 
 A consumer MUST drain `Session.Events()` until the channel closes, or call `Session.Close`. `EventExit` is always the last event, and it is delivered even after `Close`. A consumer that stops reading without closing leaks the framing goroutine.
 
+## Token usage
+
+`Result.Usage` is the exact usage of one turn. Add the `Result.Usage` of each turn for a session total. `Result.Models` gives the usage of the turn for each model, when the harness reports it. Each item has `Model` set, and the counters of the items add up to `Result.Usage`.
+
+`EventUsage` is a live count. It is not in addition to `Result.Usage`. Its shape changes with the harness:
+
+| Harness | `EventUsage` | `Result.Models` |
+|---|---|---|
+| Claude | three or more events for one model call. Keep the last event of each `MessageID` | from `model_usage_since_last_result`, else from the change of `modelUsage` |
+| Codex | the thread total, with no `MessageID` | none |
+| OpenCode, ACP | one copy of the turn usage | grok only, from `_meta.usage.modelUsage` |
+| pi | one event for each message | none |
+
+The fields of `Usage`:
+
+- `Input`: the input that is not a cache read or a cache write, when the harness tells them apart.
+- `Output`: all output, with the reasoning.
+- `CacheRead` and `CacheCreation`: the cache reads and the cache writes.
+- `CacheCreation5m` and `CacheCreation1h`: the part of `CacheCreation` with a 5-minute and a 1-hour cache lifetime. Their sum is at most `CacheCreation`. A cache write with no known lifetime stays only in `CacheCreation`. Claude reports the split.
+- `Reasoning`: the part of `Output` that the model used for reasoning. It is not in addition to `Output`.
+- `MessageID`: the vendor id of one model call. Events with the same `MessageID` are newer counts of the same call.
+- `ParentToolUseID`: the `ToolEvent.ID` of the sub-agent tool call that made the model call. It is empty for the main agent. Claude shows the model calls of a sub-agent only when the sub-agent runs in the background.
+- `CostUSD`: the cost as the harness reports it. The library computes no cost.
+
+A Claude turn counts all model calls of the turn, also the calls that the stream does not show. A task notification result does not end the turn, and its tokens go into the next result.
+
 ## Accounts and plan limits
 
 `Runtime.Account(ctx, harness, ModelQuery)` reads the vendor account of a harness login. It gives an `Account`:

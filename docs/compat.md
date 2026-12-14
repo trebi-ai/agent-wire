@@ -31,6 +31,15 @@ Protocol surfaces the library depends on:
 | `--append-system-prompt` for per-session instructions | verified in code; the flag is present in `--help` (2.1.280, 2026-09-22); the flag together with `--input-format stream-json` needs a live turn |
 | `--mcp-config <file>` adds to the user's servers rather than replacing them | not run: needs a live turn. `--help` (2.1.280) says `--mcp-config` loads servers and that a separate `--strict-mcp-config` "Only use MCP servers from `--mcp-config`, ignoring all other MCP configurations", which implies the additive default |
 | `--plugin-dir <dir>` loads plugin skills in `-p` stream-json mode | not run: needs a live turn. The flag is present in `--help` (2.1.280, repeatable, "for this session only") |
+| `modelUsage` on `result` | confirmed 2.1.267 and 2.1.346: the usage of each model, with `inputTokens`, `outputTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens`, `thinkingTokens` and `costUSD`. It counts all turns of the process. It also counts model calls that the stream does not show: in `0.3.273-2.1.267/permission_allow.ndjson`, `result.usage` has 8 input and 105 output tokens, and `modelUsage` has 947 and 120. 2.1.346 adds `cacheCreationEphemeral5mInputTokens` and `cacheCreationEphemeral1hInputTokens` |
+| `model_usage_since_last_result` on `result` | confirmed 2.1.346 (2026-12-14): the same keys as `modelUsage`, for the model calls since the last result. The library prefers it. 2.1.267 does not send it |
+| `modelUsage` after `--resume` in a new process | confirmed 2.1.346 (2026-12-14), `live-2.1.346/two_turns.ndjson` then `resume.ndjson`: Claude restores the totals. The first result of the resumed process has `modelUsage` and `total_cost_usd` that also count the turns of the earlier process. `model_usage_since_last_result` counts only the new turn. Without it, the library takes `result.usage` for the first result after a resume, and the `modelUsage` only becomes the base |
+| `parent_tool_use_id` on `assistant`, `user` and `stream_event` | confirmed 2.1.346 (2026-12-14), `live-2.1.346/subagent.ndjson`: the `assistant` frame of a sub-agent has the id of its `Agent` tool call. A sub-agent in the background shows its `assistant` frames, with no `stream_event` frames. A sub-agent in the foreground shows no frames: only `modelUsage` counts it (live tier, 2026-12-14) |
+| `message.id` and `message.model` on `message_start` and `assistant` | confirmed 2.1.267 and 2.1.346. `message_delta` has no id and no model. Claude sends one `assistant` frame for each content block. `usage` has no `model` key |
+| `cache_creation.ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens` | confirmed 2.1.267 and 2.1.346 on `message_start`, `assistant` and `result.usage`. `message_delta` has the split only in `iterations[]`, so the library takes the split of the same message |
+| `output_tokens_details.thinking_tokens` on `result.usage` | confirmed 2.1.267 and 2.1.346 (0 in all recorded turns) |
+
+`testdata/claude/live-2.1.346/` holds the raw stdout of `claude -p` 2.1.346 with stream-json in and out, model `haiku`, recorded on 2026-12-14. The `system/init` frame is cut to a few keys, and the session id is `11111111-2222-3333-4444-555555555555`.
 
 ## Codex
 
@@ -52,6 +61,7 @@ Protocol surfaces the library depends on:
 | `developerInstructions` field name on `thread/start` | confirmed codex-cli 0.155.1 (2026-09-22): `thread/start` with `developerInstructions` returns a result, and the vendor's own generated schema defines `ThreadStartParams.developerInstructions` as `string \| null` |
 | `-c mcp_servers.<name>.*` works together with the `app-server` subcommand | confirmed codex-cli 0.155.1 (2026-09-22): the server starts with both `-c` overrides, and `mcpServer/startupStatus/updated` reports the injected `spike` server next to the user's own servers |
 | Skills folder location under `CODEX_HOME` | confirmed codex-cli 0.155.1 (2026-09-22): `$CODEX_HOME/skills` is `~/.codex/skills`; `skills/list` reports skills from `~/.codex/skills/.system` (scope `system`) and from `~/.agents/skills` (scope `user`) |
+| `thread/tokenUsage/updated` counters | confirmed codex-cli 0.177.4 (2026-12-14), `testdata/codex/token_usage.json`: `totalTokens` is `inputTokens` plus `outputTokens`, in `last` and in `total`. So `inputTokens` includes `cachedInputTokens`, and `outputTokens` includes `reasoningOutputTokens`. The library takes the cached input off `Input`. The turn ran on the provider of the user config, not on an OpenAI model |
 | Effort accepted on `turn/start`, not only through `-c model_reasoning_effort` | confirmed codex-cli 0.155.1 (2026-09-22): the generated schema defines `TurnStartParams.effort` as `ReasoningEffort \| null` ("Override the reasoning effort for this turn and subsequent turns"), where `ReasoningEffort` is any non-empty string |
 
 Extra finding, not in the plan: the app-server exposes `skills/extraRoots/set` and `skills/config/write` on 0.155.1. An extra root passed to `skills/extraRoots/set` makes its skills appear in `skills/list` at run time, with no `CODEX_HOME`.
@@ -305,7 +315,8 @@ Added in v0.21.0. The fixtures are in `testdata/claude/`, `testdata/codex/` and 
 | Item | Value |
 |---|---|
 | Binary | a POSIX shell, driven by `AGENTWIRE_FAKE_SCRIPT` |
-| Protocol | agentwire NDJSON (`assistant`, `result`, `tool`, `permission`) |
+| Protocol | agentwire NDJSON (`assistant`, `result`, `tool`, `permission`, `usage`) |
+| Usage keys | `input`, `output`, `cache_read`, `cache_creation`, `cache_creation_5m`, `cache_creation_1h`, `reasoning`, `model`, `message_id`, `parent_tool_use_id`, `cost_usd`. A `usage` frame has them at the top level. A `result` frame has them in `usage`, and in each item of `models` |
 | Verified version | not applicable |
 
 The fake driver exists for consumer tests. It is always supported, and `Runtime.Detect` agrees: it reports the fake as `supported=true auth=ok` on 2026-09-22 with no binary to find on `PATH`.

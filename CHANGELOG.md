@@ -4,6 +4,29 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.22.0] - 2026-12-14
+
+### Added
+
+- `Usage.CacheCreation5m` and `Usage.CacheCreation1h` split the cache writes by cache lifetime when the harness reports it. Their sum is at most `CacheCreation`. A cache write with no known lifetime stays only in `CacheCreation`. Claude reports the split.
+- `Usage.Reasoning` is the part of `Output` that the model used for reasoning. It is not in addition to `Output`. Claude, Codex, OpenCode, and ACP agents that send it report it.
+- `Usage.MessageID` names the model call of a usage event. Claude sends three or more usage events for one call. Keep the last event of each `MessageID`.
+- `Usage.ParentToolUseID` names the tool call of the sub-agent that made the model call. It is empty for the main agent. Claude reports it.
+- `Result.Models` gives the usage of the turn for each model. Claude reads it from `model_usage_since_last_result`, else from the change of `modelUsage`. grok reads it from `_meta.usage.modelUsage`.
+- The fake harness reads a `usage` frame and the new usage keys.
+
+### Changed
+
+- Claude: `Result.Usage` is the sum of `Result.Models`. It counts all model calls of the turn, also the calls that the stream does not show. Before, it was `result.usage`, which counts fewer tokens. A result with no `modelUsage` keeps the old value.
+- `Result` has a slice field. A `==` on two `Result` values does not compile. `Usage` stays comparable.
+
+### Fixed
+
+- Claude: `Usage.Model` of a usage event was empty. It is the model of the message now.
+- Claude: the first turn after a resume in a new process had the cost of all earlier turns too, because Claude restores `total_cost_usd`. When the CLI sends `model_usage_since_last_result`, the cost of that turn is the sum of its models.
+- pi: `Usage.Model` of a usage event was empty. It is `message.model` now.
+- Codex: `Usage.Input` included the cached input, which is also in `CacheRead`. Now `Input` does not include it, as in the other harnesses.
+
 ## [v0.21.0] - 2026-12-13
 
 ### Added
