@@ -128,6 +128,38 @@ func TestFakeDriverResultUsage(t *testing.T) {
 	}
 }
 
+// TestFakeDriverUsageFrame reads a usage frame and a result with models.
+func TestFakeDriverUsageFrame(t *testing.T) {
+	rtTestSkipWithoutShell(t)
+	const script = `echo '{"type":"usage","input":3,"output":9,"cache_read":40,"cache_creation":30,"cache_creation_5m":10,"cache_creation_1h":20,"reasoning":4,"model":"m1","message_id":"msg_1","parent_tool_use_id":"tool_1","cost_usd":0.5}'
+echo '{"type":"result","subtype":"success","usage":{"input":5,"output":11,"model":"m1"},"models":[{"input":3,"output":9,"model":"m1"},{"input":2,"output":2,"model":"m2"}]}'`
+	sess, err := FakeDriver{Script: script}.Start(context.Background(), StartRequest{Harness: Fake})
+	if err != nil {
+		t.Fatalf("start the fake session: %v", err)
+	}
+	t.Cleanup(func() { rtTestCloseSession(t, sess) })
+
+	var usage *Usage
+	var res *Result
+	for _, e := range rtTestCollectEvents(t, sess) {
+		switch e.Type {
+		case EventUsage:
+			usage = e.Usage
+		case EventResult:
+			res = e.Result
+		}
+	}
+	want := Usage{Input: 3, Output: 9, CacheRead: 40, CacheCreation: 30, CacheCreation5m: 10, CacheCreation1h: 20,
+		Reasoning: 4, Model: "m1", MessageID: "msg_1", ParentToolUseID: "tool_1", CostUSD: 0.5}
+	if usage == nil || *usage != want {
+		t.Fatalf("usage = %+v, want %+v", usage, want)
+	}
+	models := []Usage{{Input: 3, Output: 9, Model: "m1"}, {Input: 2, Output: 2, Model: "m2"}}
+	if res == nil || res.Usage != (Usage{Input: 5, Output: 11, Model: "m1"}) || !slices.Equal(res.Models, models) {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
 // TestFakeDriverNonZeroExit covers the failure path: a script that exits
 // non-zero produces an error event and a non-zero EventExit.
 func TestFakeDriverNonZeroExit(t *testing.T) {

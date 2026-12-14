@@ -364,19 +364,38 @@ func (p *fakeProtocol) Parse(line []byte) []Event {
 			res.SessionID = sid
 		}
 		if u, ok := m["usage"].(map[string]any); ok {
-			model, _ := u["model"].(string)
-			res.Usage = Usage{
-				Input: int64(num(u["input"])), Output: int64(num(u["output"])),
-				CacheRead: int64(num(u["cache_read"])), Model: model, CostUSD: num(u["cost_usd"]),
+			res.Usage = fakeUsage(u)
+		}
+		if list, ok := m["models"].([]any); ok {
+			for _, item := range list {
+				if u, ok := item.(map[string]any); ok {
+					res.Models = append(res.Models, fakeUsage(u))
+				}
 			}
 		}
 		return []Event{{Type: EventResult, Result: res}}
+	case "usage":
+		u := fakeUsage(m)
+		return []Event{{Type: EventUsage, Usage: &u}}
 	case "error":
 		return []Event{{Type: EventError, Error: text("error"), Code: text("code"), EndReason: text("end_reason")}}
 	case "status":
 		return []Event{{Type: EventStatus, Status: SessionStatus(text("status"))}}
 	}
 	return nil
+}
+
+// fakeUsage reads the usage keys of a fake frame.
+func fakeUsage(m map[string]any) Usage {
+	s := func(key string) string { v, _ := m[key].(string); return v }
+	n := func(key string) int64 { return int64(num(m[key])) }
+	return Usage{
+		Input: n("input"), Output: n("output"), CacheRead: n("cache_read"),
+		CacheCreation: n("cache_creation"), CacheCreation5m: n("cache_creation_5m"),
+		CacheCreation1h: n("cache_creation_1h"), Reasoning: n("reasoning"),
+		Model: s("model"), MessageID: s("message_id"), ParentToolUseID: s("parent_tool_use_id"),
+		CostUSD: num(m["cost_usd"]),
+	}
 }
 
 func (*fakeProtocol) EncodeDecision(id string, d Decision) ([]byte, error) {

@@ -652,6 +652,7 @@ func openCode2Usage(data map[string]any) *Usage {
 		Output:        int64(num(tokens["output"]) + num(tokens["reasoning"])),
 		CacheRead:     int64(num(cache["read"]) + num(tokens["cache_read"])),
 		CacheCreation: int64(num(cache["write"])),
+		Reasoning:     int64(num(tokens["reasoning"])),
 		CostUSD:       num(data["cost"]),
 	}
 	if model, _ := data["model"].(map[string]any); model != nil {

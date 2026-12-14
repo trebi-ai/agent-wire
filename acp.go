@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1319,7 +1320,7 @@ func (p *acpProtocol) parseResponse(msg jsonrpc.Message) []Event {
 		StopReason string `json:"stopReason"`
 	}
 	_ = json.Unmarshal(msg.Result, &res)
-	usage := p.turnUsage(msg.Result)
+	usage, models := p.turnUsage(msg.Result)
 	if usage != nil {
 		out = append(out, Event{Type: EventUsage, Usage: usage})
 	}
@@ -1338,14 +1339,16 @@ func (p *acpProtocol) parseResponse(msg jsonrpc.Message) []Event {
 	}
 	if usage != nil {
 		result.Usage = *usage
+		result.Models = models
 	}
 	return append(out, Event{Type: EventResult, Result: result})
 }
 
 // turnUsage reads the usage of a prompt response: the ACP usage field, else
 // the grok _meta.usage, else the flat _meta counters. Without a turn cost,
-// the cost is the change of the usage_update session cost in the turn.
-func (p *acpProtocol) turnUsage(raw json.RawMessage) *Usage {
+// the cost is the change of the usage_update session cost in the turn. It
+// also gives the usage of each model, when the agent sends it.
+func (p *acpProtocol) turnUsage(raw json.RawMessage) (*Usage, []Usage) {
 	res, _ := jsonObject(raw)
 	meta, _ := res["_meta"].(map[string]any)
 	usage, _ := res["usage"].(map[string]any)
@@ -1363,7 +1366,7 @@ func (p *acpProtocol) turnUsage(raw json.RawMessage) *Usage {
 	p.mu.Unlock()
 	if u == nil {
 		if turnCost <= 0 {
-			return nil
+			return nil, nil
 		}
 		u = &Usage{}
 	}
@@ -1373,7 +1376,25 @@ func (p *acpProtocol) turnUsage(raw json.RawMessage) *Usage {
 	if u.Model == "" {
 		u.Model = str(meta["modelId"])
 	}
-	return u
+	return u, acpModelUsage(res)
+}
+
+// acpModelUsage reads the usage of each model of a prompt response, from the
+// grok _meta.usage.modelUsage. The items are in model order.
+func acpModelUsage(res map[string]any) []Usage {
+	meta, _ := res["_meta"].(map[string]any)
+	usage, _ := meta["usage"].(map[string]any)
+	mu, _ := usage["modelUsage"].(map[string]any)
+	var out []Usage
+	for model, v := range mu {
+		m, _ := v.(map[string]any)
+		if u := acpUsageObject(m); u != nil {
+			u.Model = model
+			out = append(out, *u)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Model < out[j].Model })
+	return out
 }
 
 // handleAgentRequest answers a peer request: a permission prompt, a file
@@ -1535,6 +1556,7 @@ func acpUsageObject(m map[string]any) *Usage {
 		Output:        int64(pick("outputTokens", "output_tokens")),
 		CacheRead:     int64(pick("cachedReadTokens", "cached_read_tokens")),
 		CacheCreation: int64(pick("cachedWriteTokens", "cached_write_tokens", "cacheCreationTokens")),
+		Reasoning:     int64(pick("thoughtTokens", "thought_tokens", "reasoningTokens")),
 	}
 	if u.Input == 0 && u.Output == 0 && u.CacheRead == 0 && u.CacheCreation == 0 {
 		return nil

@@ -134,6 +134,7 @@ func (t *turnUsage) take() *Usage {
 		sum.Output += u.Output
 		sum.CacheRead += u.CacheRead
 		sum.CacheCreation += u.CacheCreation
+		sum.Reasoning += u.Reasoning
 		sum.CostUSD += u.CostUSD
 	}
 	t.msgs, t.model = nil, ""
@@ -902,6 +903,7 @@ func openCodeUsage(info map[string]any) *Usage {
 		Output:        int64(num(tokens["output"]) + num(tokens["reasoning"])),
 		CacheRead:     int64(num(cache["read"]) + num(tokens["cache"]) + num(tokens["cache_read"])),
 		CacheCreation: int64(num(cache["write"])),
+		Reasoning:     int64(num(tokens["reasoning"])),
 		CostUSD:       num(info["cost"]),
 		Model:         str(info["modelID"]),
 	}

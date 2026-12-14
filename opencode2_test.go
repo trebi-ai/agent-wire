@@ -451,7 +451,7 @@ func TestOpenCode2TurnUsage(t *testing.T) {
 	oc.sse.push(t, "session.execution.succeeded", map[string]any{"sessionID": "s1"})
 
 	usage := events.next(EventUsage)
-	want := Usage{Input: 12648, Output: 30, CacheRead: 12128, CacheCreation: 16, CostUSD: 0.0019}
+	want := Usage{Input: 12648, Output: 30, CacheRead: 12128, CacheCreation: 16, Reasoning: 7, CostUSD: 0.0019}
 	if usage.Usage == nil || *usage.Usage != want {
 		t.Fatalf("turn usage: %+v, want %+v", usage.Usage, want)
 	}

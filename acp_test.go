@@ -2,10 +2,13 @@ package agentwire
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -1157,6 +1160,33 @@ func TestGrokSession(t *testing.T) {
 	}
 }
 
+// TestGrokModelUsage reads the usage of each model of the two recorded grok
+// prompt responses. The cache reads come off the input.
+func TestGrokModelUsage(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile(filepath.Join("testdata", "acp", "grok", "turn_tool.ndjson"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got [][]Usage
+	for _, line := range bytes.Split(b, []byte("\n")) {
+		var frame struct {
+			Result map[string]any `json:"result"`
+		}
+		if json.Unmarshal(line, &frame) != nil || frame.Result["stopReason"] == nil {
+			continue
+		}
+		got = append(got, acpModelUsage(frame.Result))
+	}
+	want := [][]Usage{
+		{{Input: 27179, Output: 365, CacheRead: 25600, Reasoning: 335, Model: "grok-4.7-build", CostUSD: 235783200 / usdTicks}},
+		{{Input: 371, Output: 57, CacheRead: 27136, Reasoning: 53, Model: "grok-4.7-build", CostUSD: 49816800 / usdTicks}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("models = %+v, want %+v", got, want)
+	}
+}
+
 // TestGrokPermission replays the recorded ask-mode turn: grok 1.0.70 runs the
 // tool and never sends session/request_permission, so no permission event may
 // arrive before the result (see docs/compat.md).
@@ -1470,7 +1500,14 @@ func TestACPTurnUsage(t *testing.T) {
 					"costUsdTicks": 161649600,
 				},
 			}},
-			want: Usage{Input: 21992, Output: 412, CacheRead: 2176, Model: "grok-4.7", CostUSD: 0.0161649600},
+			want: Usage{Input: 21992, Output: 412, CacheRead: 2176, Reasoning: 347, Model: "grok-4.7", CostUSD: 0.0161649600},
+		},
+		{
+			name: "spec usage thought tokens",
+			resp: map[string]any{"stopReason": "end_turn", "usage": map[string]any{
+				"inputTokens": 100, "outputTokens": 40, "totalTokens": 140, "thoughtTokens": 30,
+			}},
+			want: Usage{Input: 100, Output: 40, Reasoning: 30},
 		},
 		{
 			name:    "spec usage and session cost",

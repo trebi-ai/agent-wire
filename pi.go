@@ -503,6 +503,7 @@ func (p *piProtocol) parseMessage(kind string, m map[string]any) []Event {
 	}
 	if kind == "message_end" {
 		if u := piUsage(msg["usage"]); u != nil {
+			u.Model = cmp.Or(u.Model, str(msg["model"]))
 			out = append(out, Event{Type: EventUsage, Usage: u})
 		}
 	}

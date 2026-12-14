@@ -473,7 +473,7 @@ func TestOpenCodeTurnUsage(t *testing.T) {
 	msg("m2", 50, 10, 0, 2000)
 	oc.sse.push(t, "session.idle", map[string]any{"sessionID": "s1"})
 
-	want := Usage{Input: 150, Output: 35, CacheRead: 3000, Model: "free-model"}
+	want := Usage{Input: 150, Output: 35, CacheRead: 3000, Reasoning: 5, Model: "free-model"}
 	if ev := events.next(EventUsage); ev.Usage == nil || *ev.Usage != want {
 		t.Fatalf("turn usage: %+v, want %+v", ev.Usage, want)
 	}

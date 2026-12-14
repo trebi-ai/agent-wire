@@ -136,6 +136,24 @@ func TestPiFixtureLifecycle(t *testing.T) {
 
 // TestPiMessageBlocks pins message_start and message_end content: assistant
 // text, toolCall and toolResult blocks, and usage on message_end only.
+// TestPiUsageModel gives the usage event the model of its message.
+func TestPiUsageModel(t *testing.T) {
+	t.Parallel()
+	proto := cpTestPiProto(PermissionPolicy{}, "")
+	var usage []Usage
+	for _, line := range cpTestPiFixtureLines {
+		for _, e := range proto.Parse([]byte(line)) {
+			if e.Type == EventUsage {
+				usage = append(usage, *e.Usage)
+			}
+		}
+	}
+	want := Usage{Input: 1, Output: 2, CacheRead: 3, Model: "grok-4.5", CostUSD: 0.001}
+	if len(usage) != 1 || usage[0] != want {
+		t.Fatalf("usage events = %+v, want [%+v]", usage, want)
+	}
+}
+
 func TestPiMessageBlocks(t *testing.T) {
 	t.Parallel()
 	proto := cpTestPiProto(PermissionPolicy{}, "")
