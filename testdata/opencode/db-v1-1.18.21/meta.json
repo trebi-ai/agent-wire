@@ -1,0 +1,5 @@
+{
+  "version": "1.18.21",
+  "last_migration": "20261211112203_session_asset",
+  "scrub": "Secrets, paths other than /work/app and user text are replaced; ids and timestamps are fixed."
+}

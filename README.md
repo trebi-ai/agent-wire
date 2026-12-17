@@ -39,7 +39,7 @@ Every cache, server pool, version record and crash ledger hangs off one `Runtime
 
 ## The native module
 
-`native` is a separate Go module (`github.com/trebi-ai/agent-wire/native`). It holds an in-process loop: it folds one provider stream per turn into message parts, runs tools, approvals, skills, an MCP session, and a summary compactor, and keeps one message log per session in a `FileStore`. Two provider modules give it a model: `native/provider/anthropic` and `native/provider/openai` (OpenAI-compatible endpoints, so Ollama, OpenRouter, vLLM, Groq, and LM Studio work through `base_url`). The root module stays provider-free.
+`native` is a separate Go module (`github.com/trebi-ai/agent-wire/native`). It holds an in-process loop: it folds one provider stream per turn into message parts, runs tools, approvals, skills, an MCP session, and a summary compactor, and keeps one message log per session in a `FileStore`. Two provider modules give it a model: `native/provider/anthropic` and `native/provider/openai` (OpenAI-compatible endpoints, so Ollama, OpenRouter, vLLM, Groq, and LM Studio work through `base_url`). The root module stays provider-free. It links a pure-Go SQLite driver (`modernc.org/sqlite`) for the stored OpenCode session reader.
 
 A consumer builds a `native.Config`, gets a driver with `native.NewDriver`, and registers it with `Runtime.SetDriver(agentwire.Native, drv)`. `Config.Credentials` resolves the key per session, `Config.ToolSetFuncs` opens consumer tools per session, and `Config.BeforeCall`/`AfterCall` carry quota bookkeeping.
 
@@ -146,7 +146,7 @@ read, err := agentwire.ReadTranscript(ctx, t, cursor, agentwire.TranscriptOption
 // keep read.Cursor as JSON and give it back on the next read
 ```
 
-`FindTranscript` finds the session file of a vendor session id. `TranscriptAt` gives the transcript of a known file path, for example the transcript path of a hook. `ListTranscripts` lists the session files modified at or after `since`, main and sub-agent files, sorted by path. `ReadTranscript` reads from the caller's cursor and returns events in file order. The library keeps no state: the caller stores `TranscriptCursor` and gives it back unchanged. A cursor that the reader cannot use (an unknown state version or a file shorter than `Offset`) makes `Reset` true and reads from the start; the earlier events come again with the same IDs.
+`FindTranscript` finds the session file of a vendor session id. `TranscriptAt` gives the transcript of a known file path, for example the transcript path of a hook. `ListTranscripts` lists the session files modified at or after `since`, main and sub-agent files, sorted by path. `ReadTranscript` reads from the caller's cursor and returns events in file order. The library keeps no state: the caller stores `TranscriptCursor` and gives it back unchanged. A cursor that the reader cannot use (an unknown state version or a file shorter than `Offset`) makes `Reset` true and reads from the start; the earlier events come again with the same IDs. `TranscriptAt` returns `ErrUnsupported` for OpenCode: a database path names no session.
 
 The event model is the live one:
 
@@ -163,7 +163,9 @@ No `EventStatus`, `EventPermission` or `EventLimits` comes from a transcript. A 
 
 Stored Codex usage differs from live Codex usage in one point: the reader gives one `EventUsage` for each model call with a `MessageID`, not the thread total.
 
-A home of `""` uses `DefaultHome(h)`. The vendor home env overrides (`CODEX_HOME`, `PI_CODING_AGENT_DIR`) are not read; a caller with another home gives it as `home`. Codex rollouts (`~/.codex/sessions`) and omp session files (`~/.omp/agent/sessions`) have readers. OpenCode and Claude have no reader yet.
+A home of `""` uses `DefaultHome(h)`. The vendor home env overrides (`CODEX_HOME`, `PI_CODING_AGENT_DIR`) are not read; a caller with another home gives it as `home`. Codex rollouts (`~/.codex/sessions`), omp session files (`~/.omp/agent/sessions`) and the OpenCode SQLite database have readers. Claude has no reader yet.
+
+OpenCode (`OpenCode`, `OpenCode2`) reads `<home>/opencode/opencode.db`, where the home is the XDG data folder: a home of `""` gives `~/.local/share`, and `XDG_DATA_HOME` is not read. The database is opened read-only (`mode=ro`, `query_only`) with a 5-second busy timeout, and without `immutable=1`, so the reader sees committed WAL rows while OpenCode writes. Both table layouts are read: the 1.x layout (`session`, `message`, `part`) and the 2.x layout (`session_v2`, `session_message`, `session_part`). Every session of the database has `Path` set to the database file, `Size` 0 and `ModTime` equal to the `time_updated` of its session row; a 2.x row has harness `OpenCode2` and a 1.x row has `OpenCode`. An unknown table layout or a missing required column gives `ErrTranscriptFormat`. The reader never reads the OpenCode account and credential tables, and it does not read the old 1.x JSON session files.
 
 ## Accounts and plan limits
 

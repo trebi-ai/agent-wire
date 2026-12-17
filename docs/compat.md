@@ -153,6 +153,16 @@ Findings that are not wire facts:
 - `session.created` is published while the create is still in flight, so it can reach the stream before the session is routable and be dropped. V2 does not repeat it, so the driver reports the session itself once the create answers.
 - `session.text.ended` can carry text that never streamed as a delta, for example a trailing exit code. The driver reconciles the block against what it already sent and forwards only the difference.
 
+Stored OpenCode sessions:
+
+| Item | Value |
+|---|---|
+| Database | `<home>/opencode/opencode.db` (SQLite, WAL); home is the XDG data folder, `""` gives `~/.local/share` and `XDG_DATA_HOME` is not read |
+| 2.x fixture | `testdata/opencode/db-v2-2.0.0/` (OpenCode version 2.0.0, last migration `20261211112203_session_asset`) |
+| 1.x fixture | `testdata/opencode/db-v1-1.18.21/` (OpenCode version 1.18.21, last migration `20261211112203_session_asset`) |
+| SQLite driver | `modernc.org/sqlite` v1.59.0, opened read-only with `mode=ro`, `query_only(1)` and a 5-second busy timeout, without `immutable=1` |
+| Verified in code | `session_v2`/`session_message`/`session_part` and `session`/`message`/`part` layouts, user and assistant messages, held open assistant rows, tool statuses (completed, error, pending/running held and cancelled with `Final`), sub-agent child sessions, MCP tool names, seq and `(time_created, id)` cursors, read-only WAL access |
+
 ## pi
 
 | Item | Value |

@@ -101,6 +101,11 @@ func FindTranscript(h Harness, home, id string) (Transcript, error) {
 			return Transcript{}, ErrNoTranscript
 		}
 		return findOMP(home, id)
+	case OpenCode, OpenCode2:
+		if !plainTranscriptID(id) {
+			return Transcript{}, ErrNoTranscript
+		}
+		return findOpenCode(h, home, id)
 	}
 	return Transcript{}, ErrUnsupported
 }
@@ -109,6 +114,8 @@ func FindTranscript(h Harness, home, id string) (Transcript, error) {
 func TranscriptAt(h Harness, path string) (Transcript, error) {
 	switch h {
 	case Codex, OMP:
+	case OpenCode, OpenCode2:
+		return Transcript{}, ErrUnsupported
 	default:
 		return Transcript{}, ErrUnsupported
 	}
@@ -138,6 +145,8 @@ func ListTranscripts(h Harness, home string, since time.Time) ([]Transcript, err
 		return listCodex(home, since)
 	case OMP:
 		return listOMP(home, since)
+	case OpenCode, OpenCode2:
+		return listOpenCode(h, home, since)
 	}
 	return nil, ErrUnsupported
 }
@@ -152,6 +161,8 @@ func ReadTranscript(ctx context.Context, t Transcript, cur TranscriptCursor, o T
 		return readCodex(ctx, t, cur, o)
 	case OMP:
 		return readOMP(ctx, t, cur, o)
+	case OpenCode, OpenCode2:
+		return readOpenCode(ctx, t, cur, o)
 	}
 	return TranscriptRead{}, ErrUnsupported
 }

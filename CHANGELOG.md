@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.24.0] - 2026-12-17
+
+### Added
+
+- Stored OpenCode sessions: `FindTranscript`, `ListTranscripts` and `ReadTranscript` accept `OpenCode` and `OpenCode2` and read the SQLite database at `<home>/opencode/opencode.db`. The reader opens the database read-only with a busy timeout and reads committed WAL rows while OpenCode writes. It reads both the 2.x layout (`session_v2`, `session_message`, `session_part`) and the 1.x layout (`session`, `message`, `part`), gives one usage event for each assistant message, the tools (shell, subagent, MCP) and turn results, and holds an open assistant row or running tool part until a later read or `Final`. A database that does not exist gives `ErrNoTranscript` from `FindTranscript` and an empty list from `ListTranscripts`; an unknown layout or column gives `ErrTranscriptFormat` that names the table, the column and the last migration. The reader never reads the account and credential tables.
+- The root module links the pure-Go SQLite driver `modernc.org/sqlite` v1.59.0 for the stored OpenCode reader.
+
+### Changed
+
+- `TranscriptAt` returns `ErrUnsupported` for OpenCode and OpenCode2: a database path names no session.
+
 ## [v0.23.0] - 2026-12-17
 
 ### Added
