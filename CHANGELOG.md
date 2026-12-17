@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.23.0] - 2026-12-17
+
+### Added
+
+- Stored session readers: `Transcript`, `TranscriptCursor`, `TranscriptOptions`, `TranscriptInfo`, `TranscriptEvent`, `TranscriptRead`, `FindTranscript`, `TranscriptAt`, `ListTranscripts` and `ReadTranscript`, with `ErrNoTranscript` and `ErrTranscriptFormat`. They read Codex rollout files and omp session files, main sessions and sub-agents, and give one normalized event stream with prompts, answers, tools, one usage event for each model call and turn results. The caller keeps the cursor; the library keeps no state.
+- `ToolEvent.Server` holds the MCP server of a `ToolMCP` call when the vendor reports it. The live Codex driver fills it.
+
 ## [v0.22.0] - 2026-12-14
 
 ### Added

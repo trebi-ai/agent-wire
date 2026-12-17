@@ -116,7 +116,9 @@ type ToolEvent struct {
 	Kind   ToolKind
 	Input  string
 	Output string
-	Status string // started|completed|failed
+	Status string // started|completed|failed|cancelled
+	// Server is the MCP server of a ToolMCP call, when the vendor tells it.
+	Server string
 	// Paths lists the files an edit touches, where the protocol says so.
 	Paths    []string
 	ExitCode *int

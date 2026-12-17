@@ -66,6 +66,13 @@ Protocol surfaces the library depends on:
 
 Extra finding, not in the plan: the app-server exposes `skills/extraRoots/set` and `skills/config/write` on 0.155.1. An extra root passed to `skills/extraRoots/set` makes its skills appear in `skills/list` at run time, with no `CODEX_HOME`.
 
+Stored Codex rollouts:
+
+| Item | Value |
+|---|---|
+| Rollout format | `testdata/codex/rollout-0.177.4/main.jsonl` and `sub.jsonl` (codex-cli 0.177.4), `testdata/codex/rollout-0.151.0/old.jsonl` (codex-cli 0.151.0) |
+| Verified in code | session meta, turn context, task start and complete, item_completed, function calls and outputs, token usage records, token count totals, sub-agent thread spawn, compacted records |
+
 ## OpenCode
 
 | Item | Value |
@@ -225,6 +232,13 @@ Protocol surfaces the library depends on:
 | `fs.readTextFile` and `fs.writeTextFile` | not exercised: no `fs/*` request arrived during the tool turn. The shared ACP handler serves them, so `Features.FS` is true like the other ACP kinds |
 
 Model ids are `provider/model` (`opencode-go/deepseek-v4.1-flash`). The model config option lists 80 entries on this machine, and `--model` travels straight into the session config.
+
+Stored omp sessions:
+
+| Item | Value |
+|---|---|
+| Session format | `testdata/omp/session-v3-19.7.1/main.jsonl` and `main/Scout.jsonl` (omp runtime 19.7.1, session version 3) |
+| Verified in code | padded title line, session record, session_init, model change, user, assistant and toolResult messages, tool execution start, model_usage side calls, sub-agent parentSession |
 
 ## Grok (xAI)
 

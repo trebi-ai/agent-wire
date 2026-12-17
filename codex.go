@@ -968,6 +968,7 @@ func (p *codexProtocol) parseItem(method string, params map[string]any) []Event 
 		}
 		return []Event{{Type: EventTool, Tool: &ToolEvent{
 			ID: id, Name: "mcp:" + str(item["tool"]), Kind: ToolMCP, Input: args, Status: status,
+			Server: str(item["server"]),
 		}}}
 	case "webSearch":
 		return []Event{{Type: EventTool, Tool: &ToolEvent{ID: id, Name: "web_search", Kind: ToolSearch, Status: status}}}

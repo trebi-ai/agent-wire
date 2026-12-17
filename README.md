@@ -133,6 +133,38 @@ The fields of `Usage`:
 
 A Claude turn counts all model calls of the turn, also the calls that the stream does not show. A task notification result does not end the turn, and its tokens go into the next result.
 
+## Stored sessions
+
+`agentwire` also reads stored vendor session files, with one normalized event stream for sessions that ran outside the library:
+
+```go
+t, err := agentwire.FindTranscript(agentwire.Codex, "", sessionID)
+// or: t, err := agentwire.TranscriptAt(agentwire.Codex, path)
+// list: ts, err := agentwire.ListTranscripts(agentwire.Codex, "", since)
+
+read, err := agentwire.ReadTranscript(ctx, t, cursor, agentwire.TranscriptOptions{Final: true, Text: false})
+// keep read.Cursor as JSON and give it back on the next read
+```
+
+`FindTranscript` finds the session file of a vendor session id. `TranscriptAt` gives the transcript of a known file path, for example the transcript path of a hook. `ListTranscripts` lists the session files modified at or after `since`, main and sub-agent files, sorted by path. `ReadTranscript` reads from the caller's cursor and returns events in file order. The library keeps no state: the caller stores `TranscriptCursor` and gives it back unchanged. A cursor that the reader cannot use (an unknown state version or a file shorter than `Offset`) makes `Reset` true and reads from the start; the earlier events come again with the same IDs.
+
+The event model is the live one:
+
+| Event | When | Fields |
+|---|---|---|
+| `EventInit` | once, at the session record | `SessionID` |
+| `EventUser` | one for each human prompt; it starts turn n | `Turn`, `Text` with `Text` on |
+| `EventAssistant` | one for each complete answer block, `Delta` false | `Text` with `Text` on |
+| `EventTool` | one for each closed tool call | `Tool.ID`, `Name`, `Input`, `Kind`, `Server` for MCP, `Status` (`completed`, `failed`, `cancelled`), `Paths` for edits, `ExitCode`; `Start` |
+| `EventUsage` | one for each model call | `Usage` with the live rules (`Input` without the cache read, `Reasoning` a part of `Output`), `Model` set, `MessageID` unique across sessions; `Start` when known |
+| `EventResult` | one for each ended turn | `Result.Usage` is the sum of the usage events of the turn, `Result.Subtype` is `success` or `interrupted` |
+
+No `EventStatus`, `EventPermission` or `EventLimits` comes from a transcript. A tool has the live name and input form where the live driver has a rule; elsewhere it has the vendor tool name and the JSON arguments as `Input`. `TranscriptEvent.Start` is the start of a tool or model call and `Event.At` is the end.
+
+Stored Codex usage differs from live Codex usage in one point: the reader gives one `EventUsage` for each model call with a `MessageID`, not the thread total.
+
+A home of `""` uses `DefaultHome(h)`. The vendor home env overrides (`CODEX_HOME`, `PI_CODING_AGENT_DIR`) are not read; a caller with another home gives it as `home`. Codex rollouts (`~/.codex/sessions`) and omp session files (`~/.omp/agent/sessions`) have readers. OpenCode and Claude have no reader yet.
+
 ## Accounts and plan limits
 
 `Runtime.Account(ctx, harness, ModelQuery)` reads the vendor account of a harness login. It gives an `Account`:
