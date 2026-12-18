@@ -245,50 +245,29 @@ func HomeMCPFile(h Harness) string { return homeMCP[h] }
 func SetHomeMCP(h Harness, data []byte, servers []MCPServer) ([]byte, error) {
 	switch h {
 	case Claude:
-		m, err := jsonObject(data)
+		f, ok := UserMCPFile(Claude)
+		if !ok {
+			return nil, fmt.Errorf("%w: no MCP file in the home of %s", ErrUnsupported, h)
+		}
+		return SetUserMCP(f, data, servers)
+	case Grok:
+		f, ok := UserMCPFile(Grok)
+		if !ok {
+			return nil, fmt.Errorf("%w: no MCP file in the home of %s", ErrUnsupported, h)
+		}
+		tables, err := MCPTables(f, servers)
 		if err != nil {
 			return nil, err
 		}
-		cur, _ := m["mcpServers"].(map[string]any)
-		if cur == nil {
-			cur = map[string]any{}
-		}
-		for name, v := range claudeMCPServers(servers) {
-			if e, ok := v.(map[string]any); ok && e["type"] == nil {
-				e["type"] = "stdio"
-			}
-			cur[name] = v
-		}
-		m["mcpServers"] = cur
-		return jsonBytes(m)
-	case Grok:
 		out := string(data)
 		for _, s := range servers {
 			if s.Name == "" {
 				continue
 			}
-			header := "mcp_servers." + s.Name
-			out = removeTOMLTable(out, header)
-			var b strings.Builder
-			b.WriteString("[" + header + "]\n")
-			switch {
-			case s.URL != "":
-				b.WriteString("url = " + tomlString(s.URL) + "\n")
-				if len(s.Headers) > 0 {
-					b.WriteString("http_headers = " + tomlStringTable(s.Headers) + "\n")
-				}
-			case s.Command != "":
-				b.WriteString("command = " + tomlString(s.Command) + "\n")
-				if len(s.Args) > 0 {
-					b.WriteString("args = " + tomlStringList(s.Args) + "\n")
-				}
-				if len(s.Env) > 0 {
-					b.WriteString("env = " + tomlStringTable(s.Env) + "\n")
-				}
-			default:
-				continue
-			}
-			out = appendBlock(out, b.String())
+			out = removeTOMLTable(out, "mcp_servers."+s.Name)
+		}
+		if tables != "" {
+			out = appendBlock(out, tables)
 		}
 		return []byte(out), nil
 	}

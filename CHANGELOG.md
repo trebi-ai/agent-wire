@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.26.0] - 2026-12-18
+
+### Added
+
+- Harness folder facts: `SkillFolders` gives the skill folders of each harness (own, shared user, and project folders) with `Shared`, `Vendor`, and `VendorOnly` marks. `SkillDedup` reports whether a harness shows one entry for a skill name that two folders hold. `UserConfigDir` gives the config folder of a harness and its env override.
+- User MCP file facts: `UserMCPFile`, `AppMCPFile`, `UserMCPPath`, `AppConfigDir`, `UserMCPServers`, `SetUserMCP`, `DropUserMCP`, and `MCPTables`. `SetUserMCP` and `DropUserMCP` edit only the server members of a JSON file and keep the other bytes and their order. The facts cover Claude, Claude Desktop, Codex, OpenCode, Grok, Cursor, and omp.
+- Stored transcript facts: `TranscriptInfo.Origin` names the program that started the session. `TranscriptEvent.Command` and `TranscriptEvent.Dir` give the shell text and the work folder of a `ToolExec` call. `TranscriptOptions.Only` reads only `EventTool` events of the named kinds.
+
+### Changed
+
+- OpenCode session skills use the `skills` folder name, the same as the user home.
+
 ## [v0.25.0] - 2026-12-17
 
 ### Added

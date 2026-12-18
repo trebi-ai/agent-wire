@@ -509,6 +509,10 @@ func ompMessage(st *ompState, m map[string]any, lineAt time.Time, evID string, o
 		if at.IsZero() {
 			at = lineAt
 		}
+		cmd := ""
+		if kind == ToolExec {
+			cmd = ompExecCommand(call.Arguments)
+		}
 		*events = append(*events, TranscriptEvent{
 			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: &ToolEvent{
 				ID: callID, Name: name, Kind: kind, Input: call.Arguments, Status: status,
@@ -517,6 +521,7 @@ func ompMessage(st *ompState, m map[string]any, lineAt time.Time, evID string, o
 			ID:       callID,
 			Start:    call.Start,
 			SubAgent: name == "task",
+			Command:  cmd,
 		})
 	}
 }
@@ -535,6 +540,17 @@ func ompModelUsage(st *ompState, m map[string]any, lineAt time.Time, evID string
 		ID:    u.MessageID,
 		Aside: true,
 	})
+}
+
+func ompExecCommand(arguments string) string {
+	var m map[string]any
+	if json.Unmarshal([]byte(arguments), &m) != nil {
+		return ""
+	}
+	if s := str(m["command"]); s != "" {
+		return s
+	}
+	return str(m["cmd"])
 }
 
 func ompCloseOpen(st *ompState, events *[]TranscriptEvent) {
@@ -556,6 +572,10 @@ func ompCloseOpen(st *ompState, events *[]TranscriptEvent) {
 			at = call.Start
 		}
 		kind := ClassifyTool(call.Name)
+		cmd := ""
+		if kind == ToolExec {
+			cmd = ompExecCommand(call.Arguments)
+		}
 		*events = append(*events, TranscriptEvent{
 			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: &ToolEvent{
 				ID: id, Name: call.Name, Kind: kind, Input: call.Arguments, Status: "cancelled",
@@ -564,6 +584,7 @@ func ompCloseOpen(st *ompState, events *[]TranscriptEvent) {
 			ID:       id,
 			Start:    call.Start,
 			SubAgent: call.Name == "task",
+			Command:  cmd,
 		})
 	}
 	st.OpenCalls = map[string]*ompCall{}

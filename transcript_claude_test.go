@@ -330,3 +330,61 @@ func TestReadClaudeInfoJSON(t *testing.T) {
 		t.Fatalf("round trip: %+v vs %+v", round, r.Info)
 	}
 }
+
+func TestReadClaudeCommandDir(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	data := strings.Join([]string{
+		`{"type":"user","sessionId":"s-1","cwd":"/work/app","entrypoint":"claude-cli","timestamp":"2026-12-10T10:00:00Z","message":{"role":"user","content":"run the tests"}}`,
+		`{"type":"assistant","sessionId":"s-1","cwd":"/work/app","timestamp":"2026-12-10T10:00:01Z","message":{"id":"msg_1","model":"m","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"go test ./..."}}]}}`,
+		`{"type":"user","sessionId":"s-1","cwd":"/work/app","timestamp":"2026-12-10T10:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := tlTestRead(t, path, TranscriptOptions{Final: true})
+	if r.Info.Origin != "claude-cli" {
+		t.Fatalf("origin = %q", r.Info.Origin)
+	}
+	var got *TranscriptEvent
+	for _, ev := range tlTestToolEvents(r) {
+		if ev.Tool != nil && ev.Tool.ID == "toolu_1" {
+			ev := ev
+			got = &ev
+		}
+	}
+	if got == nil {
+		t.Fatalf("no tool event: %+v", r.Events)
+	}
+	if got.Command != "go test ./..." || got.Dir != "/work/app" {
+		t.Fatalf("command = %q dir = %q", got.Command, got.Dir)
+	}
+}
+
+func BenchmarkReadClaudeOnly(b *testing.B) {
+	var sb strings.Builder
+	pad := strings.Repeat("x", 180)
+	for range 49000 {
+		sb.WriteString(`{"type":"assistant","sessionId":"s-1","cwd":"/work/app","timestamp":"2026-12-10T10:00:01Z","message":{"id":"msg_t","model":"m","content":[{"type":"text","text":"` + pad + `"}]}}` + "\n")
+	}
+	for range 500 {
+		sb.WriteString(`{"type":"assistant","sessionId":"s-1","cwd":"/work/app","timestamp":"2026-12-10T10:00:01Z","message":{"id":"msg_1","model":"m","content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]}}` + "\n")
+		sb.WriteString(`{"type":"user","sessionId":"s-1","cwd":"/work/app","timestamp":"2026-12-10T10:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}}` + "\n")
+	}
+	path := filepath.Join(b.TempDir(), "bench.jsonl")
+	if err := os.WriteFile(path, []byte(sb.String()), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	tr := Transcript{Harness: Claude, Path: path}
+	o := TranscriptOptions{Final: true, Only: []ToolKind{ToolExec}}
+	b.ResetTimer()
+	for range b.N {
+		r, err := ReadTranscript(context.Background(), tr, TranscriptCursor{}, o)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(r.Events) != 500 {
+			b.Fatalf("events = %d", len(r.Events))
+		}
+	}
+}

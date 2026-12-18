@@ -262,8 +262,8 @@ func TestSkillStrategies(t *testing.T) {
 			t.Fatalf("prepare: %v", err)
 		}
 		defer l.cleanup()
-		injTestSymlinkTo(t, filepath.Join(home, "skill", "alpha"), first)
-		injTestSymlinkTo(t, filepath.Join(home, "skill", "beta"), second)
+		injTestSymlinkTo(t, filepath.Join(home, "skills", "alpha"), first)
+		injTestSymlinkTo(t, filepath.Join(home, "skills", "beta"), second)
 		if l.instructions != "" {
 			t.Fatalf("opencode with Home kept an instruction index: %q", l.instructions)
 		}

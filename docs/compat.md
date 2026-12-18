@@ -289,6 +289,35 @@ Protocol surfaces the library depends on:
 | Login probe (`grok models`) | confirmed: it prints "You are not authenticated." when logged out and "You are logged in with grok.com." when logged in |
 | Error `data` text | confirmed for a bad model id. The HTTP 402 plan case was not forced; the library appends `error.data` text and a unit test covers it |
 
+## Skill folders and MCP files
+
+The table below records the checks for `SkillFolders`, `SkillDedup`, `UserConfigDir`, `UserMCPFile`, `AppMCPFile`, `AppConfigDir`, and `UserMCPPath`. The live skill folder checks ran on 2026-12-18 against the binaries on this machine: Claude Code 2.1.352, Codex 0.179.0, OpenCode 2.6.1, omp 19.7.1, Grok 1.0.112, pi 1.5.2, and cursor-agent 2026.09.28.
+
+| Harness | Own user folder | Also reads (user) | Project folders | Vendor entries | Status |
+| --- | --- | --- | --- | --- | --- |
+| Claude | `<CLAUDE_CONFIG_DIR or ~/.claude>/skills` | none | `.claude/skills` | `synced`, `.trash` in `~/.claude/skills` | not run: fallback table |
+| Codex | `<CODEX_HOME or ~/.codex>/skills` | `~/.agents/skills` | `.agents/skills` | `.system` | not run: fallback table; `skills/list` on 0.155.1 (2026-09-22) reported `~/.agents/skills` |
+| OpenCode | `<XDG_CONFIG_HOME or ~/.config>/opencode/skills` | `~/.claude/skills` | `.opencode/skills`, `.claude/skills` | none | not run on 2.6.1: fallback `skills`; `skill` and `skills` both read on 1.18.29 (2026-09-22) |
+| OpenCode 2 | same as OpenCode | same as OpenCode | same as OpenCode | none | not run: shares the OpenCode config folder |
+| omp | `~/.omp/agent/skills` | `~/.claude/skills`, `~/.agents/skills` | `.omp/skills`, `.claude/skills`, `.agents/skills` | none | not run: fallback table |
+| Grok | `<GROK_HOME or ~/.grok>/skills` | none | none | none | not run: fallback table |
+| pi | `<PI_CODING_AGENT_DIR or ~/.pi/agent>/skills` | none | none | none | not run: fallback table |
+| Cursor | `~/.cursor/skills-cursor` | none | none | the whole folder | not run: fallback table |
+
+`SkillDedup` is false for every harness: the same-name-in-two-folders check did not run.
+
+| App | User MCP file | Format and key | Shape | Status |
+| --- | --- | --- | --- | --- |
+| Claude | `~/.claude.json`; with `CLAUDE_CONFIG_DIR` set: `<CLAUDE_CONFIG_DIR>/.claude.json` | JSON, `mcpServers` | `claude` | confirmed 2.1.352 (2026-12-18): `claude mcp add --scope user` with `CLAUDE_CONFIG_DIR=<tmp>/cc` wrote `<tmp>/cc/.claude.json` |
+| Claude Desktop | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`; Windows `%APPDATA%\Claude\claude_desktop_config.json`; Linux `<XDG_CONFIG_HOME or ~/.config>/Claude/claude_desktop_config.json` | JSON, `mcpServers` | `claude-desktop` | confirmed (2026-12-18, read only): top keys `coworkUserFilesPath`, `globalShortcut`, `mcpServers`, `preferences`; `mcpServers` holds stdio servers |
+| Codex | `<CODEX_HOME>/config.toml` | TOML, `[mcp_servers.<name>]` | `codex` | confirmed 0.179.0 (2026-12-18): the file on this machine holds `[mcp_servers.<name>]` tables |
+| OpenCode | `<XDG_CONFIG_HOME or ~/.config>/opencode/opencode.json` (or `opencode.jsonc`) | JSON, `mcp` with `type: local | remote` | `opencode` | confirmed (2026-12-18, read only): the file on this machine holds `mcp` entries |
+| Grok | `<GROK_HOME>/config.toml` | TOML, `[mcp_servers.<name>]` | `codex` | not run: same form as `SetHomeMCP` |
+| Cursor | `~/.cursor/mcp.json` | JSON, `mcpServers` | `claude` (read only) | confirmed (2026-12-18, read only): the file exists on this machine |
+| omp | `~/.omp/agent/mcp.json` | JSON, `mcpServers` | `claude` | confirmed 19.7.1 (2026-12-18, read only): top keys `$schema`, `mcpServers`; entries have `type: stdio`, `command`, `args` |
+
+The Claude Desktop check read the file without a change. The omp check read `~/.omp/agent/mcp.json` and found the user MCP file, so `UserMCPFile(OMP)` is set. The Cursor file stays read only.
+
 ## Models and mid-turn input
 
 Added in v0.4.0. "Live" means the live tier (`live/models_test.go`) passed on this machine on 2026-09-27. `TestLiveModels` lists the models, runs a turn, calls `SetModel`, and runs a second turn. `TestLiveSteer` sends `Steer` while a shell tool runs, and checks that one turn took both inputs.

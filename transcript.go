@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -44,6 +45,10 @@ type TranscriptOptions struct {
 	Final bool
 	// Text makes EventUser and EventAssistant carry their text.
 	Text bool
+	// Only keeps EventTool events of these kinds and leaves out all other
+	// events except Info. A cursor of a read with Only is valid only for a
+	// read with the same Only values.
+	Only []ToolKind
 }
 
 // TranscriptInfo describes the stored session. A caller can store it as JSON.
@@ -58,6 +63,7 @@ type TranscriptInfo struct {
 	Branch    string    `json:"branch,omitempty"`
 	Model     string    `json:"model,omitempty"`
 	Version   string    `json:"version,omitempty"`
+	Origin    string    `json:"origin,omitempty"`
 	Started   time.Time `json:"started,omitzero"`
 }
 
@@ -76,6 +82,10 @@ type TranscriptEvent struct {
 	Aside bool
 	// Refused marks a tool call that the user refused.
 	Refused bool
+	// Command is the shell text of a ToolExec call.
+	Command string
+	// Dir is the work folder of a shell call, when the vendor records one.
+	Dir string
 }
 
 // TranscriptRead is the result of a transcript read.
@@ -167,17 +177,33 @@ func ReadTranscript(ctx context.Context, t Transcript, cur TranscriptCursor, o T
 	if err := ctx.Err(); err != nil {
 		return TranscriptRead{}, err
 	}
+	var (
+		read TranscriptRead
+		err  error
+	)
 	switch t.Harness {
 	case Codex:
-		return readCodex(ctx, t, cur, o)
+		read, err = readCodex(ctx, t, cur, o)
 	case OMP:
-		return readOMP(ctx, t, cur, o)
+		read, err = readOMP(ctx, t, cur, o)
 	case Claude:
-		return readClaude(ctx, t, cur, o)
+		read, err = readClaude(ctx, t, cur, o)
 	case OpenCode, OpenCode2:
-		return readOpenCode(ctx, t, cur, o)
+		read, err = readOpenCode(ctx, t, cur, o)
+	default:
+		return TranscriptRead{}, ErrUnsupported
 	}
-	return TranscriptRead{}, ErrUnsupported
+	if err != nil || len(o.Only) == 0 {
+		return read, err
+	}
+	kept := make([]TranscriptEvent, 0, len(read.Events))
+	for _, ev := range read.Events {
+		if ev.Type == EventTool && ev.Tool != nil && slices.Contains(o.Only, ev.Tool.Kind) {
+			kept = append(kept, ev)
+		}
+	}
+	read.Events = kept
+	return read, nil
 }
 
 func transcriptHome(h Harness, home string) string {

@@ -2,7 +2,10 @@ package agentwire
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -235,4 +238,37 @@ func TestReadCodexSubagentInfo(t *testing.T) {
 	if !reflect.DeepEqual(got, info) {
 		t.Fatalf("round trip: %+v vs %+v", got, info)
 	}
+}
+
+func TestReadCodexCommandDir(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rollout-2026-12-17T10-00-00-"+trTestCodexMainID+".jsonl")
+	data := strings.Join([]string{
+		`{"timestamp":"2026-12-17T10:00:00.000Z","ordinal":0,"type":"session_meta","payload":{"id":"` + trTestCodexMainID + `","cwd":"/work/app","originator":"codex-tui","cli_version":"0.177.4"}}`,
+		`{"timestamp":"2026-12-17T10:00:00.100Z","ordinal":1,"type":"turn_context","payload":{"cwd":"/work/app","model":"m"}}`,
+		`{"timestamp":"2026-12-17T10:00:01.000Z","ordinal":2,"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"ls -la\",\"workdir\":\"/work/a\"}","call_id":"c1"}}`,
+		`{"timestamp":"2026-12-17T10:00:02.000Z","ordinal":3,"type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"ok"}}`,
+		`{"timestamp":"2026-12-17T10:00:03.000Z","ordinal":4,"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"/bin/bash\",\"-lc\",\"echo hi\"],\"workdir\":\"/work/b\"}","call_id":"c2"}}`,
+		`{"timestamp":"2026-12-17T10:00:04.000Z","ordinal":5,"type":"response_item","payload":{"type":"function_call_output","call_id":"c2","output":"ok"}}`,
+		`{"timestamp":"2026-12-17T10:00:05.000Z","ordinal":6,"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"pwd\"}","call_id":"c3"}}`,
+		`{"timestamp":"2026-12-17T10:00:06.000Z","ordinal":7,"type":"response_item","payload":{"type":"function_call_output","call_id":"c3","output":"ok"}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := trTestRead(t, Transcript{Harness: Codex, Path: path}, TranscriptOptions{Final: true})
+	if r.Info.Origin != "codex-tui" {
+		t.Fatalf("origin = %q", r.Info.Origin)
+	}
+	tools := tcTestTools(t, r)
+	check := func(id, cmd, dir string) {
+		t.Helper()
+		ev := tools[id]
+		if ev.Tool == nil || ev.Command != cmd || ev.Dir != dir {
+			t.Fatalf("%s: command = %q dir = %q tool = %+v", id, ev.Command, ev.Dir, ev.Tool)
+		}
+	}
+	check("c1", "ls -la", "/work/a")
+	check("c2", "echo hi", "/work/b")
+	check("c3", "pwd", "/work/app")
 }

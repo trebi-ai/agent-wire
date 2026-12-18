@@ -19,6 +19,8 @@ type claudeCall struct {
 	Kind     ToolKind  `json:"kind,omitempty"`
 	Input    string    `json:"input,omitempty"`
 	Server   string    `json:"server,omitempty"`
+	Command  string    `json:"command,omitempty"`
+	Dir      string    `json:"dir,omitempty"`
 	Start    time.Time `json:"start,omitzero"`
 	Turn     int       `json:"turn,omitempty"`
 	SubAgent bool      `json:"subAgent,omitempty"`
@@ -29,6 +31,8 @@ type claudeBackground struct {
 	Kind     ToolKind  `json:"kind"`
 	Input    string    `json:"input,omitempty"`
 	Server   string    `json:"server,omitempty"`
+	Command  string    `json:"command,omitempty"`
+	Dir      string    `json:"dir,omitempty"`
 	SubAgent bool      `json:"subAgent,omitempty"`
 	At       time.Time `json:"at,omitzero"`
 }
@@ -289,6 +293,9 @@ func claudeLine(st *claudeState, m map[string]any, pos int64, o TranscriptOption
 	if v := str(m["version"]); v != "" && st.Info.Version == "" {
 		st.Info.Version = v
 	}
+	if v := str(m["entrypoint"]); v != "" && st.Info.Origin == "" {
+		st.Info.Origin = v
+	}
 	lineAt := parseTranscriptTime(str(m["timestamp"]))
 	if !lineAt.IsZero() {
 		st.LastAt = lineAt
@@ -400,13 +407,20 @@ func claudeAssistant(st *claudeState, m map[string]any, msg map[string]any, at t
 			input := claudeToolInput(b["input"])
 			kind := classifyToolName(name)
 			sub := claudeIsSubagentTool(name)
+			cmd := ""
+			dir := ""
+			if kind == ToolExec {
+				cmd = claudeExecCommand(b["input"])
+				dir = firstNonEmpty(str(m["cwd"]), st.Info.Cwd)
+			}
 			st.Tools[callID] = &claudeCall{
 				ID: callID, Name: name, Kind: kind, Input: input, Server: claudeMCPServer(name),
-				Start: at, Turn: st.Turn, SubAgent: sub,
+				Command: cmd, Dir: dir, Start: at, Turn: st.Turn, SubAgent: sub,
 			}
 			if sub || (name == "Bash" && claudeRunInBackground(input)) {
 				claudeAddBackground(st, callID, claudeBackground{
-					Name: name, Kind: kind, Input: input, Server: claudeMCPServer(name), SubAgent: sub, At: at,
+					Name: name, Kind: kind, Input: input, Server: claudeMCPServer(name),
+					Command: cmd, Dir: dir, SubAgent: sub, At: at,
 				})
 			}
 		}
@@ -475,6 +489,8 @@ func claudeUser(st *claudeState, m map[string]any, msg map[string]any, at time.T
 						ID:       "wait:" + waitID,
 						Start:    st.TurnEnd,
 						SubAgent: bg.SubAgent,
+						Command:  bg.Command,
+						Dir:      bg.Dir,
 					})
 				}
 			}
@@ -599,6 +615,8 @@ func claudeResult(st *claudeState, result claudeToolResult, at time.Time, refuse
 		Start:    call.Start,
 		SubAgent: call.SubAgent,
 		Refused:  refused,
+		Command:  call.Command,
+		Dir:      call.Dir,
 	})
 }
 
@@ -682,6 +700,8 @@ func claudeCloseOpenTools(st *claudeState, events *[]TranscriptEvent) {
 			ID:       call.ID,
 			Start:    call.Start,
 			SubAgent: call.SubAgent,
+			Command:  call.Command,
+			Dir:      call.Dir,
 		})
 	}
 	st.Tools = map[string]*claudeCall{}
@@ -696,6 +716,16 @@ func claudeToolInput(v any) string {
 		return "{}"
 	}
 	return string(b)
+}
+
+func claudeExecCommand(v any) string {
+	switch t := v.(type) {
+	case map[string]any:
+		return str(t["command"])
+	case string:
+		return t
+	}
+	return ""
 }
 
 func claudeRunInBackground(input string) bool {

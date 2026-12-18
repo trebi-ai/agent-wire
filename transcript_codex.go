@@ -20,6 +20,8 @@ type codexCall struct {
 	Name      string    `json:"name"`
 	Namespace string    `json:"namespace,omitempty"`
 	Arguments string    `json:"arguments,omitempty"`
+	Command   string    `json:"command,omitempty"`
+	Dir       string    `json:"dir,omitempty"`
 	Start     time.Time `json:"start,omitzero"`
 }
 
@@ -238,6 +240,9 @@ func codexSessionMeta(st *codexState, p map[string]any, at time.Time, evID strin
 	info.ID = firstNonEmpty(str(p["id"]), str(p["session_id"]))
 	info.Cwd = str(p["cwd"])
 	info.Version = str(p["cli_version"])
+	if origin := str(p["originator"]); origin != "" {
+		info.Origin = origin
+	}
 	if t := parseTranscriptTime(str(p["timestamp"])); !t.IsZero() {
 		info.Started = t
 	} else if !at.IsZero() {
@@ -455,13 +460,20 @@ func codexItemCompleted(st *codexState, p map[string]any, at time.Time, evID str
 			status = "failed"
 		}
 		toolID := firstNonEmpty(id, callID(call), evID)
+		cmd := codexCommandInput(item["command"])
+		if cmd == "" {
+			cmd = callCommand(call)
+		}
+		dir := firstNonEmpty(str(item["workdir"]), callDir(call), st.Info.Cwd)
 		*events = append(*events, TranscriptEvent{
 			Event: Event{Type: EventTool, At: itemAt, Turn: st.Turn, Tool: &ToolEvent{
 				ID: toolID, Name: "command", Kind: ToolExec, Input: codexCommandInput(item["command"]),
 				Status: status, ExitCode: exit,
 			}},
-			ID:    toolID,
-			Start: start,
+			ID:      toolID,
+			Start:   start,
+			Command: cmd,
+			Dir:     dir,
 		})
 	case "McpToolCall":
 		call := st.OpenCalls[id]
@@ -530,9 +542,13 @@ func codexResponseItem(st *codexState, p map[string]any, at time.Time, evID stri
 		if st.OpenCalls == nil {
 			st.OpenCalls = map[string]*codexCall{}
 		}
+		arguments := jsonText(p["arguments"])
+		args := codexArgumentsMap(arguments)
+		cmd := codexCommandFromArgs(args)
+		dir := firstNonEmpty(str(args["workdir"]), st.Info.Cwd)
 		st.OpenCalls[callID] = &codexCall{
 			ID: callID, Name: str(p["name"]), Namespace: str(p["namespace"]),
-			Arguments: jsonText(p["arguments"]), Start: at,
+			Arguments: arguments, Command: cmd, Dir: dir, Start: at,
 		}
 	case "function_call_output":
 		st.LastInput = at
@@ -545,6 +561,10 @@ func codexResponseItem(st *codexState, p map[string]any, at time.Time, evID stri
 		name, kind, input, server, sub, subs := codexCallTool(call, st.Collab)
 		delete(st.Collab, callID)
 		toolID := firstNonEmpty(callID, call.ID, evID)
+		cmd, dir := "", ""
+		if kind == ToolExec {
+			cmd, dir = call.Command, call.Dir
+		}
 		*events = append(*events, TranscriptEvent{
 			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: &ToolEvent{
 				ID: toolID, Name: name, Kind: kind, Input: input, Server: server, Status: "completed",
@@ -553,6 +573,8 @@ func codexResponseItem(st *codexState, p map[string]any, at time.Time, evID stri
 			Start:       call.Start,
 			SubAgent:    sub,
 			SubSessions: subs,
+			Command:     cmd,
+			Dir:         dir,
 		})
 	}
 }
@@ -596,7 +618,37 @@ func codexCallTool(call *codexCall, collab map[string][]string) (name string, ki
 	default:
 		kind = ClassifyTool(full)
 	}
+	if kind == ToolExec && call.Command == "" {
+		call.Command = codexCommandFromArgs(codexArgumentsMap(call.Arguments))
+	}
 	return name, kind, input, server, sub, subs
+}
+
+func codexCommandFromArgs(args map[string]any) string {
+	if args == nil {
+		return ""
+	}
+	if v, ok := args["cmd"]; ok {
+		return codexCommandInput(v)
+	}
+	if v, ok := args["command"]; ok {
+		return codexCommandInput(v)
+	}
+	return ""
+}
+
+func callCommand(c *codexCall) string {
+	if c == nil {
+		return ""
+	}
+	return c.Command
+}
+
+func callDir(c *codexCall) string {
+	if c == nil {
+		return ""
+	}
+	return c.Dir
 }
 
 func codexArgumentsMap(s string) map[string]any {
@@ -676,6 +728,10 @@ func codexCloseOpen(st *codexState, events *[]TranscriptEvent) {
 		if at.IsZero() {
 			at = call.Start
 		}
+		cmd, dir := "", ""
+		if kind == ToolExec {
+			cmd, dir = call.Command, call.Dir
+		}
 		*events = append(*events, TranscriptEvent{
 			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: &ToolEvent{
 				ID: id, Name: name, Kind: kind, Input: input, Server: server, Status: "cancelled",
@@ -684,6 +740,8 @@ func codexCloseOpen(st *codexState, events *[]TranscriptEvent) {
 			Start:       call.Start,
 			SubAgent:    sub,
 			SubSessions: subs,
+			Command:     cmd,
+			Dir:         dir,
 		})
 	}
 	st.OpenCalls = map[string]*codexCall{}

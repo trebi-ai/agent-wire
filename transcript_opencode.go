@@ -744,6 +744,12 @@ func openCodeV2ToolEvent(p openCodePartRow, data map[string]any, m openCodeMessa
 			}
 		}
 	}
+	cmd := ""
+	if kind == ToolExec {
+		if in, _ := state["input"].(map[string]any); in != nil {
+			cmd = firstNonEmpty(str(in["command"]), str(in["cmd"]))
+		}
+	}
 	ev := TranscriptEvent{
 		Event: Event{Type: EventTool, At: at, Turn: turn, Tool: &ToolEvent{
 			ID: id, Name: name, Kind: kind, Input: input, Status: status,
@@ -753,6 +759,7 @@ func openCodeV2ToolEvent(p openCodePartRow, data map[string]any, m openCodeMessa
 		Start:       start,
 		SubAgent:    name == "subagent",
 		SubSessions: subs,
+		Command:     cmd,
 	}
 	return ev, held, true
 }
@@ -1010,6 +1017,12 @@ func openCodeV1ToolEvent(p openCodePartRow, data map[string]any, msgAt time.Time
 			at = start
 		}
 	}
+	cmd := ""
+	if kind == ToolExec {
+		if in, _ := state["input"].(map[string]any); in != nil {
+			cmd = firstNonEmpty(str(in["command"]), str(in["cmd"]))
+		}
+	}
 	ev := TranscriptEvent{
 		Event: Event{Type: EventTool, At: at, Turn: turn, Tool: &ToolEvent{
 			ID: id, Name: name, Kind: kind, Input: input, Status: status,
@@ -1018,6 +1031,7 @@ func openCodeV1ToolEvent(p openCodePartRow, data map[string]any, msgAt time.Time
 		ID:       id,
 		Start:    start,
 		SubAgent: name == "task",
+		Command:  cmd,
 	}
 	return ev, held, true
 }

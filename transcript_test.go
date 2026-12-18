@@ -419,3 +419,26 @@ func TestTranscriptInfoJSON(t *testing.T) {
 		t.Fatalf("round trip: %+v vs %+v", got, info)
 	}
 }
+
+func TestReadTranscriptOnly(t *testing.T) {
+	tr := Transcript{Harness: Claude, Path: tlTestPath("model_tool.jsonl")}
+	full := trTestRead(t, tr, TranscriptOptions{Final: true})
+	var want []TranscriptEvent
+	for _, ev := range full.Events {
+		if ev.Type == EventTool && ev.Tool != nil && ev.Tool.Kind == ToolExec {
+			want = append(want, ev)
+		}
+	}
+	only := trTestRead(t, tr, TranscriptOptions{Final: true, Only: []ToolKind{ToolExec}})
+	if !reflect.DeepEqual(only.Events, want) {
+		t.Fatalf("only = %+v, want %+v", only.Events, want)
+	}
+	for _, ev := range only.Events {
+		if ev.Type != EventTool || ev.Tool == nil || ev.Tool.Kind != ToolExec {
+			t.Fatalf("unexpected event: %+v", ev)
+		}
+	}
+	if !reflect.DeepEqual(only.Info, full.Info) {
+		t.Fatalf("info = %+v, want %+v", only.Info, full.Info)
+	}
+}

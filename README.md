@@ -167,6 +167,12 @@ A home of `""` uses `DefaultHome(h)`. The vendor home env overrides (`CODEX_HOME
 
 OpenCode (`OpenCode`, `OpenCode2`) reads `<home>/opencode/opencode.db`, where the home is the XDG data folder: a home of `""` gives `~/.local/share`, and `XDG_DATA_HOME` is not read. The database is opened read-only (`mode=ro`, `query_only`) with a 5-second busy timeout, and without `immutable=1`, so the reader sees committed WAL rows while OpenCode writes. Both table layouts are read: the 1.x layout (`session`, `message`, `part`) and the 2.x layout (`session_v2`, `session_message`, `session_part`). Every session of the database has `Path` set to the database file, `Size` 0 and `ModTime` equal to the `time_updated` of its session row; a 2.x row has harness `OpenCode2` and a 1.x row has `OpenCode`. An unknown table layout or a missing required column gives `ErrTranscriptFormat`. The reader never reads the OpenCode account and credential tables, and it does not read the old 1.x JSON session files.
 
+## Harness folders
+
+`SkillFolders(h)` gives the folders where a harness reads skills: the own folder, the shared user folders, and the project folders. `SkillDedup(h)` reports whether the harness shows one entry when two of its folders hold the same skill name. `UserConfigDir(h, userHome, getenv)` gives the config folder of a harness, with its env override (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `PI_CODING_AGENT_DIR`, `XDG_CONFIG_HOME`, `CURSOR_CONFIG_DIR`).
+
+`UserMCPFile(h)` gives the user MCP file of a harness: its path is `UserMCPPath(f, userHome, goos, getenv)`, its content is read with `UserMCPServers` or written with `SetUserMCP` and `DropUserMCP`, and a TOML file is rendered with `MCPTables`. `AppMCPFile` and `AppConfigDir` give the same facts for Claude Desktop. `SetUserMCP` edits only the server members of the file and keeps the other bytes and their order. `UserMCPPath` reads `CLAUDE_CONFIG_DIR` for Claude.
+
 ## Accounts and plan limits
 
 `Runtime.Account(ctx, harness, ModelQuery)` reads the vendor account of a harness login. It gives an `Account`:

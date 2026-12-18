@@ -72,7 +72,7 @@ func (rt *Runtime) applySkills(ctx context.Context, req *StartRequest, l *launch
 		if req.Home == "" {
 			return skillIndex(req.Harness, loaded), nil
 		}
-		if err := linkSkills(filepath.Join(req.Home, "skill"), loaded); err != nil {
+		if err := linkSkills(filepath.Join(req.Home, "skills"), loaded); err != nil {
 			return "", err
 		}
 		return "", nil
