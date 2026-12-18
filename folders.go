@@ -84,7 +84,7 @@ func SkillFolders(h Harness) []SkillFolder {
 // it reads both hold that name. A harness that the live check did not cover
 // returns false, the safe value.
 func SkillDedup(h Harness) bool {
-	return false
+	return h == OMP
 }
 
 // UserConfigDir gives the config folder of h for the user. A non-empty env

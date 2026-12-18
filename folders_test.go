@@ -120,8 +120,8 @@ func TestSkillFoldersShared(t *testing.T) {
 func TestSkillDedup(t *testing.T) {
 	t.Parallel()
 	for _, h := range Harnesses() {
-		if SkillDedup(h) {
-			t.Errorf("%s: SkillDedup = true, compat records not run", h)
+		if got, want := SkillDedup(h), h == OMP; got != want {
+			t.Errorf("%s: SkillDedup = %v, want %v", h, got, want)
 		}
 	}
 }
