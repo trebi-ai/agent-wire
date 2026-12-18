@@ -188,14 +188,14 @@ func TestReadTranscriptUnsupported(t *testing.T) {
 	if _, err := FindTranscript(Pi, t.TempDir(), "x"); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("find pi: %v", err)
 	}
-	if _, err := ReadTranscript(context.Background(), Transcript{Harness: Claude, Path: "x"}, TranscriptCursor{}, TranscriptOptions{}); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("read claude: %v", err)
+	if _, err := ReadTranscript(context.Background(), Transcript{Harness: Pi, Path: "x"}, TranscriptCursor{}, TranscriptOptions{}); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("read pi: %v", err)
 	}
 	if _, err := ListTranscripts(Pi, t.TempDir(), time.Time{}); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("list pi: %v", err)
 	}
-	if _, err := TranscriptAt(Claude, "x"); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("at claude: %v", err)
+	if _, err := TranscriptAt(Pi, "x"); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("at pi: %v", err)
 	}
 }
 
@@ -214,6 +214,12 @@ func trTestFixtures() []struct {
 		{"codex sub", Codex, trTestPath("codex", "rollout-0.177.4", "sub.jsonl")},
 		{"omp main", OMP, trTestPath("omp", "session-v3-19.7.1", "main.jsonl")},
 		{"omp sub", OMP, trTestPath("omp", "session-v3-19.7.1", "main", "Scout.jsonl")},
+		{"claude main", Claude, trTestPath("claude", "transcript-2.1.346", "main.jsonl")},
+		{"claude model tool", Claude, trTestPath("claude", "transcript-2.1.346", "model_tool.jsonl")},
+		{"claude parallel", Claude, trTestPath("claude", "transcript-2.1.346", "parallel.jsonl")},
+		{"claude refused", Claude, trTestPath("claude", "transcript-2.1.346", "refused.jsonl")},
+		{"claude background", Claude, trTestPath("claude", "transcript-2.1.346", "background.jsonl")},
+		{"claude background agent", Claude, trTestPath("claude", "transcript-2.1.346", "background_agent.jsonl")},
 	}
 }
 

@@ -74,6 +74,8 @@ type TranscriptEvent struct {
 	SubSessions []string
 	// Aside marks a model call outside the turns (title, prediction, recap): it has tokens and no agent time.
 	Aside bool
+	// Refused marks a tool call that the user refused.
+	Refused bool
 }
 
 // TranscriptRead is the result of a transcript read.
@@ -101,6 +103,11 @@ func FindTranscript(h Harness, home, id string) (Transcript, error) {
 			return Transcript{}, ErrNoTranscript
 		}
 		return findOMP(home, id)
+	case Claude:
+		if !plainTranscriptID(id) {
+			return Transcript{}, ErrNoTranscript
+		}
+		return findClaude(home, id)
 	case OpenCode, OpenCode2:
 		if !plainTranscriptID(id) {
 			return Transcript{}, ErrNoTranscript
@@ -113,7 +120,7 @@ func FindTranscript(h Harness, home, id string) (Transcript, error) {
 // TranscriptAt gives the Transcript of a known file path.
 func TranscriptAt(h Harness, path string) (Transcript, error) {
 	switch h {
-	case Codex, OMP:
+	case Codex, OMP, Claude:
 	case OpenCode, OpenCode2:
 		return Transcript{}, ErrUnsupported
 	default:
@@ -133,6 +140,8 @@ func TranscriptAt(h Harness, path string) (Transcript, error) {
 	case OMP:
 		info := ompPathInfo(path)
 		t.ID, t.Parent = info.id, info.parent
+	case Claude:
+		t.ID, t.Parent = claudePathID(path)
 	}
 	return t, nil
 }
@@ -145,6 +154,8 @@ func ListTranscripts(h Harness, home string, since time.Time) ([]Transcript, err
 		return listCodex(home, since)
 	case OMP:
 		return listOMP(home, since)
+	case Claude:
+		return listClaude(home, since)
 	case OpenCode, OpenCode2:
 		return listOpenCode(h, home, since)
 	}
@@ -161,6 +172,8 @@ func ReadTranscript(ctx context.Context, t Transcript, cur TranscriptCursor, o T
 		return readCodex(ctx, t, cur, o)
 	case OMP:
 		return readOMP(ctx, t, cur, o)
+	case Claude:
+		return readClaude(ctx, t, cur, o)
 	case OpenCode, OpenCode2:
 		return readOpenCode(ctx, t, cur, o)
 	}

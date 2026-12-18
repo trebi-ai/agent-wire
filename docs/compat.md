@@ -41,6 +41,13 @@ Protocol surfaces the library depends on:
 
 `testdata/claude/live-2.1.346/` holds the raw stdout of `claude -p` 2.1.346 with stream-json in and out, model `haiku`, recorded on 2026-12-14. The `system/init` frame is cut to a few keys, and the session id is `11111111-2222-3333-4444-555555555555`.
 
+Stored Claude Code transcripts:
+
+| Item | Value |
+|---|---|
+| Transcript format | `testdata/claude/transcript-2.1.346/` (Claude Code 2.1.346) |
+| Verified in code | JSONL user and assistant records in `projects/*/<id>.jsonl` and `projects/*/<parent>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json`; usage records with `cache_creation` and `output_tokens_details`, tool use and result pairs, task notifications for background tasks, `toolUseResult` refusals, and sidechain entries |
+
 ## Codex
 
 | Item | Value |
