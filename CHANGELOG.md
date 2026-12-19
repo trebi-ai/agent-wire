@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.27.0] - 2026-12-19
+
+### Fixed
+
+- `HomeKeysFor` gives the keys that a home file entry copies from the user file. For Codex, `model` and `models.default` stay out when `model_provider` names a service other than `openai`. A separate Codex home then no longer asks OpenAI for a model of another service.
+
 ## [v0.26.1] - 2026-12-18
 
 ### Fixed

@@ -156,6 +156,25 @@ func HomeDefaults(h Harness) []HomeKey {
 	return slices.Clone(homeDefaults[h])
 }
 
+// HomeKeysFor gives the keys that the entry f of harness h copies from the
+// user file content user. Codex names its model service in config.toml with
+// model_provider. When the file names a service other than OpenAI, the keys
+// "model" and "models.default" stay out: the model of another service is not
+// a model of OpenAI. Every other entry gives f.Keys. The result never shares
+// memory with f.Keys.
+func HomeKeysFor(h Harness, f HomeFile, user []byte) []string {
+	if h != Codex || !slices.Contains(f.Keys, "model") {
+		return f.Keys
+	}
+	provider := tomlValueString(tomlValues(string(user))["model_provider"])
+	if provider == "" || provider == "openai" {
+		return f.Keys
+	}
+	return slices.DeleteFunc(slices.Clone(f.Keys), func(k string) bool {
+		return k == "model" || k == "models.default"
+	})
+}
+
 // SharesUserHome reports that a harness runs in the user's own home when it
 // shares the user login. Codex cold-starts its plugin sync in a new home,
 // omp keeps its login in a database, and OpenCode 2 reads only the user
@@ -432,6 +451,28 @@ func tomlValues(s string) map[string]string {
 		out[key] = strings.TrimSpace(v)
 	}
 	return out
+}
+
+// tomlValueString reads the string of one raw value from tomlValues. A
+// comment can follow the closing quote. A string that does not parse gives "".
+func tomlValueString(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || (raw[0] != '"' && raw[0] != '\'') {
+		return raw
+	}
+	for i := 1; i < len(raw); i++ {
+		switch {
+		case raw[i] == '\\' && raw[0] == '"':
+			i++ // an escape, such as \", in a basic string
+		case raw[i] == raw[0]:
+			s, err := parseTOMLString(raw[:i+1])
+			if err != nil {
+				return ""
+			}
+			return s
+		}
+	}
+	return ""
 }
 
 func tomlHeader(trim string) (string, bool) {

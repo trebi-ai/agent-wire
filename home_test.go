@@ -40,6 +40,63 @@ func TestHomeFiles(t *testing.T) {
 	}
 }
 
+func TestHomeKeysForCodexProvider(t *testing.T) {
+	t.Parallel()
+	prefs := homeEntry(t, Codex, "config_prefs")
+	want := []string{"permission_mode", "auto_compact_threshold_percent", "model", "models.default"}
+	if !slices.Equal(prefs.Keys, want) {
+		t.Fatalf("config_prefs keys: %v", prefs.Keys)
+	}
+	for _, tc := range []struct{ name, user string }{
+		{"no provider", "model = \"gpt-5.5\"\n\n[models]\ndefault = \"gpt-5.5\"\n"},
+		{"no file", ""},
+		{"openai", "model_provider = \"openai\"\nmodel = \"gpt-5.5\"\n"},
+		{"openai and a comment", "model_provider = \"openai\" # the vendor\nmodel = \"gpt-5.5\"\n"},
+	} {
+		if got := HomeKeysFor(Codex, prefs, []byte(tc.user)); !slices.Equal(got, want) {
+			t.Errorf("%s: keys %v, want %v", tc.name, got, want)
+		}
+	}
+	wantService := []string{"permission_mode", "auto_compact_threshold_percent"}
+	for _, tc := range []struct{ name, user string }{
+		{"ZAI", "model_provider = \"ZAI\"\nmodel = \"glm-5.4\"\n\n[models]\ndefault = \"glm-5.4\"\n\n[model_providers.ZAI]\nname = \"ZAI\"\n"},
+		{"literal string", "model_provider = 'ZAI'\nmodel = \"glm-5.4\"\n"},
+		{"ZAI and a comment", "model_provider = \"ZAI\" # my service\nmodel = \"glm-5.4\"\n"},
+		{"no model key", "model_provider = \"ZAI\"\n"},
+	} {
+		if got := HomeKeysFor(Codex, prefs, []byte(tc.user)); !slices.Equal(got, wantService) {
+			t.Errorf("%s: keys %v, want %v", tc.name, got, wantService)
+		}
+	}
+	got := HomeKeysFor(Codex, prefs, []byte("model_provider = \"ZAI\"\n"))
+	got[0] = "changed"
+	if !slices.Equal(prefs.Keys, want) {
+		t.Fatalf("HomeKeysFor changed f.Keys: %v", prefs.Keys)
+	}
+	// Grok has the same keys, and its config names no service.
+	grok := homeEntry(t, Grok, "config_prefs")
+	if !slices.Equal(prefs.Keys, grok.Keys) {
+		t.Fatalf("grok keys: %v", grok.Keys)
+	}
+	if got := HomeKeysFor(Grok, grok, []byte("model_provider = \"ZAI\"\nmodel = \"glm-5.4\"\n")); !slices.Equal(got, grok.Keys) {
+		t.Errorf("grok: keys %v", got)
+	}
+	if got := HomeKeysFor(Codex, HomeFile{Key: "x"}, []byte("model_provider = \"ZAI\"\n")); got != nil {
+		t.Errorf("an entry with no keys: %v", got)
+	}
+}
+
+func homeEntry(t *testing.T, h Harness, key string) HomeFile {
+	t.Helper()
+	for _, f := range HomeFiles(h) {
+		if f.Key == key {
+			return f
+		}
+	}
+	t.Fatalf("%s has no home file %s", h, key)
+	return HomeFile{}
+}
+
 func TestSharesUserHome(t *testing.T) {
 	t.Parallel()
 	if !SharesUserHome(Codex) || SharesUserHome(Claude) {
