@@ -173,6 +173,8 @@ OpenCode (`OpenCode`, `OpenCode2`) reads `<home>/opencode/opencode.db`, where th
 
 `UserMCPFile(h)` gives the user MCP file of a harness: its path is `UserMCPPath(f, userHome, goos, getenv)`, its content is read with `UserMCPServers` or written with `SetUserMCP` and `DropUserMCP`, and a TOML file is rendered with `MCPTables`. `AppMCPFile` and `AppConfigDir` give the same facts for Claude Desktop. `SetUserMCP` edits only the server members of the file and keeps the other bytes and their order. `UserMCPPath` reads `CLAUDE_CONFIG_DIR` for Claude.
 
+`UserMemoryFile(h)` gives the global instruction file of a harness: the file that the vendor reads for the instructions of the user. `UserMemoryPath(h, userHome, getenv)` gives its path below the config folder of the harness, with its env override.
+
 ## Accounts and plan limits
 
 `Runtime.Account(ctx, harness, ModelQuery)` reads the vendor account of a harness login. It gives an `Account`:

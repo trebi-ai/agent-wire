@@ -119,6 +119,7 @@ var homeFiles = map[Harness][]HomeFile{
 	Pi: {
 		{Key: "skills", Kind: HomeLink, User: ".pi/agent/skills", Home: "skills", Share: true},
 		{Key: "prompts", Kind: HomeLink, User: ".pi/agent/prompts", Home: "prompts", Share: true},
+		{Key: "user_memory", Kind: HomeLink, User: ".pi/agent/AGENTS.md", Home: "AGENTS.md", Format: "markdown", Share: true},
 		{Key: "themes", Kind: HomeLink, User: ".pi/agent/themes", Home: "themes", Share: true},
 		{Key: "models", Kind: HomeLink, User: ".pi/agent/models.json", Home: "models.json", Format: "json", Share: true},
 		{Key: "login", Kind: HomeLink, User: ".pi/agent/auth.json", Home: "auth.json", Format: "json", Login: true},

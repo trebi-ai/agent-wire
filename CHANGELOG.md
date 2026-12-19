@@ -4,6 +4,16 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.28.0] - 2026-12-19
+
+### Added
+
+- Global instruction file facts: `UserMemoryFile` gives the file where a harness reads the instructions of the user, and `UserMemoryPath` gives its path below the config folder of the harness, with its env override. The facts cover Claude (`CLAUDE.md`) and Codex, Grok, OpenCode, OpenCode 2, pi, and omp (`AGENTS.md`). `UserMemory` is the type of the facts.
+
+### Changed
+
+- The home files of pi have a `user_memory` entry: a harness home of pi links `AGENTS.md` to the user file `~/.pi/agent/AGENTS.md`.
+
 ## [v0.27.0] - 2026-12-19
 
 ### Fixed

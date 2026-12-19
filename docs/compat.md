@@ -318,6 +318,21 @@ The table below records the checks for `SkillFolders`, `SkillDedup`, `UserConfig
 
 The Claude Desktop check read the file without a change. The omp check read `~/.omp/agent/mcp.json` and found the user MCP file, so `UserMCPFile(OMP)` is set. The Cursor file stays read only.
 
+The table below records the checks for `UserMemoryFile` and `UserMemoryPath`: the global instruction file of each harness, where the vendor reads the instructions of the user. The table uses the same labels as above.
+
+| Harness | Global instruction file | Status |
+| --- | --- | --- |
+| Claude | `<CLAUDE_CONFIG_DIR or ~/.claude>/CLAUDE.md` | not run: path from the home files. `CLAUDE_CONFIG_DIR` moves it, as for the MCP file (confirmed above) |
+| Codex | `<CODEX_HOME or ~/.codex>/AGENTS.md` | not run: path from the home files. An `AGENTS.override.md` next to it can take precedence (not checked) |
+| OpenCode | `<XDG_CONFIG_HOME or ~/.config>/opencode/AGENTS.md` | not run: path from the home files. The binary can also read `~/.claude/CLAUDE.md` as a fallback (not checked) |
+| OpenCode 2 | same as OpenCode | not run: shares the OpenCode config folder |
+| omp | `<PI_CODING_AGENT_DIR or ~/.omp/agent>/AGENTS.md` | recorded from the 18.12.6 source: `src/discovery/builtin.ts` lists the file. omp also reads `~/.claude/CLAUDE.md` (`src/discovery/claude.ts`), and `src/capability/context-file.ts` keeps one user-level file |
+| Grok | `<GROK_HOME or ~/.grok>/AGENTS.md` | not run: path from the home files; the vendor docs do not list it |
+| pi | `<PI_CODING_AGENT_DIR or ~/.pi/agent>/AGENTS.md` | recorded from the docs of pi 1.5.2 (`docs/configuration.md`): the user instructions are `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, or `CLAUDE.MD` in the agent dir, and the agent dir defaults to `~/.pi/agent` |
+| Cursor | none | not run: the home files hold no such file. The user rules live in the app settings (not checked) |
+
+`UserMemoryFile` gives the file for Claude, Codex, Grok, OpenCode, OpenCode 2, pi, and omp, and false for Cursor and the other harnesses. The home files of pi have a `user_memory` entry from v0.28.0: a harness home of pi links `AGENTS.md` to the user file.
+
 ## Models and mid-turn input
 
 Added in v0.4.0. "Live" means the live tier (`live/models_test.go`) passed on this machine on 2026-09-27. `TestLiveModels` lists the models, runs a turn, calls `SetModel`, and runs a second turn. `TestLiveSteer` sends `Steer` while a shell tool runs, and checks that one turn took both inputs.
