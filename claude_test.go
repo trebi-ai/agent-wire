@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -124,6 +125,15 @@ func cpTestFirstEvent(evs []Event, typ EventType) *Event {
 		}
 	}
 	return nil
+}
+
+// cpTestFacts keeps the kind and the facts of a tool event, so a test compares
+// them alone.
+func cpTestFacts(t *ToolEvent) ToolEvent {
+	return ToolEvent{
+		Kind: t.Kind, Server: t.Server, ServerTool: t.ServerTool,
+		Command: t.Command, Dir: t.Dir, Skill: t.Skill, File: t.File,
+	}
 }
 
 // cpTestCollectEvents drains a session's event channel until it closes.
@@ -680,6 +690,47 @@ func TestClaudeToolKindAndPaths(t *testing.T) {
 	}
 }
 
+// TestClaudeToolFacts pins the facts of a tool_use block on its start event
+// and on its tool_result: the command of a shell call, the skill of a skill
+// call, the file of a read, and the server and the tool of an MCP call. The
+// result carries no input, so it keeps only what the name gives.
+func TestClaudeToolFacts(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		tool     string
+		input    string
+		want     ToolEvent
+		wantDone ToolEvent
+	}{
+		{"Bash", "Bash", `{"command":"ls -la"}`, ToolEvent{Kind: ToolExec, Command: "ls -la"}, ToolEvent{Kind: ToolExec}},
+		{"Skill", "Skill", `{"skill":"acme","args":"new"}`, ToolEvent{Kind: ToolOther, Skill: "acme"}, ToolEvent{Kind: ToolOther}},
+		{"Read", "Read", `{"file_path":"/a/SKILL.md"}`, ToolEvent{Kind: ToolRead, File: "/a/SKILL.md"}, ToolEvent{Kind: ToolRead}},
+		{"mcp", "mcp__acme__echo", `{"text":"hi"}`, ToolEvent{Kind: ToolMCP, Server: "acme", ServerTool: "echo"}, ToolEvent{Kind: ToolMCP, Server: "acme", ServerTool: "echo"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			proto := cpTestClaudeProto(t, PermissionPolicy{})
+			start := proto.Parse([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"` +
+				tc.tool + `","input":` + tc.input + `}]}}`))
+			if len(start) != 1 || start[0].Tool == nil {
+				t.Fatalf("start events = %+v", start)
+			}
+			if got := cpTestFacts(start[0].Tool); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("start facts = %+v, want %+v", got, tc.want)
+			}
+			done := proto.Parse([]byte(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}}`))
+			if len(done) != 1 || done[0].Tool == nil {
+				t.Fatalf("result events = %+v", done)
+			}
+			if got := cpTestFacts(done[0].Tool); !reflect.DeepEqual(got, tc.wantDone) {
+				t.Fatalf("result facts = %+v, want %+v", got, tc.wantDone)
+			}
+		})
+	}
+}
+
 // cpTestPromptContent decodes an EncodePrompt frame and returns its
 // message.content value.
 func cpTestPromptContent(t *testing.T, proto *claudeProtocol, pr Prompt) any {
@@ -927,6 +978,10 @@ func TestClaudeResultClosesOpenTools(t *testing.T) {
 		if e.Type == EventTool && e.Tool != nil && e.Tool.Status == "cancelled" {
 			if e.Tool.ID != "toolu_lost" {
 				t.Fatalf("cancelled event for the wrong id: %+v", e.Tool)
+			}
+			// The cancel carries only the id: no name, no kind, no facts.
+			if got := cpTestFacts(e.Tool); !reflect.DeepEqual(got, ToolEvent{}) {
+				t.Fatalf("cancelled event grew facts: %+v", e.Tool)
 			}
 			cancelled++
 		}

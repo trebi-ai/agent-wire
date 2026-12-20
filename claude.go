@@ -856,10 +856,10 @@ func (p *claudeProtocol) toolStarted(block map[string]any) []Event {
 		p.tools[id] = name
 		p.mu.Unlock()
 	}
-	return []Event{{Type: EventTool, Tool: &ToolEvent{
+	return []Event{{Type: EventTool, Tool: toolFacts(&ToolEvent{
 		ID: id, Name: name, Kind: kind, Input: input,
 		Paths: toolPaths(kind, input), Status: "started",
-	}}}
+	}, nil)}}
 }
 
 func (p *claudeProtocol) parseUser(m map[string]any) []Event {
@@ -881,10 +881,10 @@ func (p *claudeProtocol) parseUser(m map[string]any) []Event {
 			delete(p.tools, id)
 			delete(p.open, id)
 			p.mu.Unlock()
-			out = append(out, Event{Type: EventTool, Tool: &ToolEvent{
+			out = append(out, Event{Type: EventTool, Tool: toolFacts(&ToolEvent{
 				ID: id, Name: name, Kind: classifyToolName(name),
 				Output: flattenContent(block["content"]), Status: status,
-			}})
+			}, nil)})
 		case "text":
 			if text := str(block["text"]); text != "" {
 				out = append(out, Event{Type: EventUser, Text: text})
