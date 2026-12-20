@@ -56,6 +56,28 @@ func injTestHTTPServer() MCPServer {
 	}
 }
 
+// TestMCPNames keeps the name of each server that has one, in order.
+func TestMCPNames(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		servers []MCPServer
+		want    []string
+	}{
+		{"none", nil, nil},
+		{"unnamed", []MCPServer{{Command: "cmd"}}, nil},
+		{"named", []MCPServer{{Name: "acme"}, {Command: "cmd"}, {Name: "acme-two", URL: "https://example.test/mcp"}}, []string{"acme", "acme-two"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := mcpNames(tt.servers); !slices.Equal(got, tt.want) {
+				t.Fatalf("mcpNames = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestMCPClaudeGolden checks the generated Claude config file, its permissions
 // and the args that point at it.
 func TestMCPClaudeGolden(t *testing.T) {

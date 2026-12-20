@@ -20,6 +20,17 @@ type MCPServer struct {
 	Headers map[string]string
 }
 
+// mcpNames gives the name of each server that has one.
+func mcpNames(servers []MCPServer) []string {
+	var out []string
+	for _, s := range servers {
+		if s.Name != "" {
+			out = append(out, s.Name)
+		}
+	}
+	return out
+}
+
 // MCPCapability reports how a harness accepts per-session MCP servers.
 type MCPCapability string
 
