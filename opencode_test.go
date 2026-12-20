@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -358,6 +359,46 @@ func TestOpenCodeSessionRouting(t *testing.T) {
 	}
 	if ev := secondEvents.next(EventAssistant); ev.Text != "two" {
 		t.Fatalf("second session event: %+v", ev)
+	}
+}
+
+// TestOpenCodeToolFacts pins the facts of a tool part: the command and the
+// work folder of a bash call, the skill of a skill call, the file of a read,
+// and the server and the tool of a call to an injected server.
+func TestOpenCodeToolFacts(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		servers []string
+		tool    string
+		input   map[string]any
+		want    ToolEvent
+	}{
+		{"bash", nil, "bash", map[string]any{"command": "ls", "workdir": "/w"}, ToolEvent{Kind: ToolExec, Command: "ls", Dir: "/w"}},
+		{"skill", nil, "skill", map[string]any{"name": "acme"}, ToolEvent{Kind: ToolOther, Skill: "acme"}},
+		{"read", nil, "read", map[string]any{"filePath": "/a/SKILL.md"}, ToolEvent{Kind: ToolRead, File: "/a/SKILL.md"}},
+		{"injected server", []string{"acme"}, "acme_job", map[string]any{"x": 1}, ToolEvent{Kind: ToolMCP, Server: "acme", ServerTool: "job"}},
+		{"no injected server", nil, "acme_job", nil, ToolEvent{Kind: ToolOther}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := &openCodeSession{openCodeBase: &openCodeBase{mcp: tc.servers}}
+			evs := s.parseToolPart(map[string]any{
+				"id": "p1", "type": "tool", "tool": tc.tool,
+				"state": map[string]any{"status": "completed", "input": tc.input},
+			}, "p1")
+			if len(evs) != 1 || evs[0].Tool == nil {
+				t.Fatalf("events = %+v", evs)
+			}
+			tool := evs[0].Tool
+			if tool.ID != "p1" || tool.Name != tc.tool || tool.Status != "completed" {
+				t.Fatalf("tool event = %+v", tool)
+			}
+			if got := cpTestFacts(tool); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("facts = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
 

@@ -66,6 +66,9 @@ type openCodeBase struct {
 	id      string
 	dir     string
 	harness Harness
+	// mcp lists the names of the injected MCP servers. A tool name of the form
+	// <server>_<tool> splits on them.
+	mcp []string
 	// interrupt aborts the current turn on this wire.
 	interrupt func(context.Context) error
 	// prompt starts a turn on this wire.
@@ -513,6 +516,7 @@ func (d openCodeDriver) start(ctx context.Context, req StartRequest, resume bool
 		parts: map[string]int{}, done: map[string]bool{}, roles: map[string]string{},
 		partOwner: map[string]string{},
 	}
+	s.mcp = mcpNames(req.MCPServers)
 	s.interrupt = s.Interrupt
 	s.prompt = s.Prompt
 	srv.subscribe(s)
@@ -850,10 +854,10 @@ func (s *openCodeSession) parseToolPart(part map[string]any, id string) []Event 
 		output = cmp.Or(output, openCodeErrorText(state))
 	}
 	kind := classifyToolName(name)
-	return []Event{{Type: EventTool, Tool: &ToolEvent{
+	return []Event{{Type: EventTool, Tool: toolFacts(&ToolEvent{
 		ID: id, Name: name, Kind: kind, Input: input, Output: output,
 		Paths: toolPaths(kind, input), Status: status,
-	}}}
+	}, s.mcp)}}
 }
 
 // openCodeSessionID finds the session a bus event belongs to.

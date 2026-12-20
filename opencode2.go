@@ -148,6 +148,7 @@ func (d openCode2Driver) open(ctx context.Context, req StartRequest, l *launch) 
 		ended:        map[string]bool{},
 		tools:        map[string]string{},
 	}
+	s.mcp = mcpNames(req.MCPServers)
 	s.interrupt = s.Interrupt
 	s.prompt = s.Prompt
 	srv.subscribe(s)
@@ -534,10 +535,10 @@ func (s *openCode2Session) toolName(id string) string {
 // toolEvent renders one normalized tool event for a V2 tool call.
 func (s *openCode2Session) toolEvent(id, name, input, output, status string) *ToolEvent {
 	kind := classifyToolName(name)
-	return &ToolEvent{
+	return toolFacts(&ToolEvent{
 		ID: id, Name: name, Kind: kind, Input: input, Output: output,
 		Paths: toolPaths(kind, input), Status: status,
-	}
+	}, s.mcp)
 }
 
 // openCode2BlockKey identifies one text or reasoning block of one assistant

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -192,13 +193,15 @@ func oc2TestNewOpenCode(t *testing.T, rt *Runtime) *oc2TestOpenCode {
 }
 
 // session builds one OpenCode 2.x session over the shared route with the fields
-// the driver sets, subscribes it, and starts its pump.
-func (oc *oc2TestOpenCode) session(id, directory, instructions string, policy PermissionPolicy) *openCode2Session {
+// the driver sets, subscribes it, and starts its pump. mcp names the injected
+// MCP servers.
+func (oc *oc2TestOpenCode) session(id, directory, instructions string, policy PermissionPolicy, mcp ...string) *openCode2Session {
 	s := &openCode2Session{
 		openCodeBase: newOpenCodeBase(oc.route.rt, oc.route, id, directory, openCode2{}),
 		instructions: instructions, policy: policy.Normalized(),
 		text: map[string]int{}, ended: map[string]bool{}, tools: map[string]string{},
 	}
+	s.mcp = mcp
 	s.prompt = s.Prompt
 	oc.route.subscribe(s)
 	oc.route.ensureStream(directory)
@@ -343,7 +346,8 @@ func TestOpenCode2TextEndedReplaces(t *testing.T) {
 }
 
 // TestOpenCode2ToolEvents maps the V2 tool vocabulary to one normalized tool
-// event per stage, with the name remembered from the start of the call.
+// event per stage, with the name remembered from the start of the call and the
+// facts that the name and the input give.
 func TestOpenCode2ToolEvents(t *testing.T) {
 	oc := oc2TestNewOpenCode(t, coaTestRuntime())
 	sess := oc.session("s1", "", "", PermissionPolicy{})
@@ -383,6 +387,39 @@ func TestOpenCode2ToolEvents(t *testing.T) {
 	}
 	if done.Tool.Name != "write" {
 		t.Fatalf("tool name lost after the start event: %+v", done.Tool)
+	}
+
+	// The facts come from the name and the input. The names of the injected
+	// servers split a tool name of the form <server>_<tool>.
+	named := oc.session("s2", "", "", PermissionPolicy{}, "acme")
+	namedEvents := coaTestWatch(t, named.Events())
+	tests := []struct {
+		session string
+		name    string
+		input   map[string]any
+		want    ToolEvent
+	}{
+		{"s1", "bash", map[string]any{"command": "ls", "workdir": "/w"}, ToolEvent{Kind: ToolExec, Command: "ls", Dir: "/w"}},
+		{"s1", "skill", map[string]any{"name": "acme"}, ToolEvent{Kind: ToolOther, Skill: "acme"}},
+		{"s2", "acme_job", map[string]any{"x": 1}, ToolEvent{Kind: ToolMCP, Server: "acme", ServerTool: "job"}},
+		{"s1", "acme_job", nil, ToolEvent{Kind: ToolOther}},
+	}
+	for _, tc := range tests {
+		watch := events
+		if tc.session == "s2" {
+			watch = namedEvents
+		}
+		oc.sse.push(t, "session.tool.input.started", map[string]any{
+			"sessionID": tc.session, "assistantMessageID": "m2", "id": "call_2", "name": tc.name,
+		})
+		watch.next(EventTool)
+		oc.sse.push(t, "session.tool.called", map[string]any{
+			"sessionID": tc.session, "id": "call_2", "input": tc.input,
+		})
+		called := watch.next(EventTool)
+		if got := cpTestFacts(called.Tool); !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s facts = %+v, want %+v", tc.name, got, tc.want)
+		}
 	}
 }
 
