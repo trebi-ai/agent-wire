@@ -4,6 +4,24 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.29.0] - 2026-12-20
+
+### Added
+
+- Tool call facts: `ToolEvent` has `ServerTool`, `Command`, `Dir`, `Skill` and `File`. Each live driver and each stored session reader fills them for each tool call. `ServerTool` is the tool on the MCP server. `Command` is the shell text of a shell call, and `Dir` is its work folder. `Skill` is the name of the skill that a skill tool call loads. `File` is the file of a read.
+- `SplitMCPTool` splits an MCP tool name into the server and the tool.
+- The package `shellcmd` finds the commands of a shell script. `Script.Uses` gives one `Use` for each command, with the subcommand. `Script.Unwrap` takes the text out of a shell wrapper. Only the packages that need it import the shell parser.
+- The package `sessionuse` folds the tool events of one session into the skills, the MCP servers and the commands that the session used. `Fold.Report` gives one `Report`. Each entry has a count, the time of its first use, the IDs of its tool calls, and a match: `exact` or `found`.
+
+### Changed
+
+- The tool names of an injected MCP server have `Kind` `mcp` in OpenCode and in ACP.
+- The module needs Go 1.26.0, because the shell parser needs it.
+
+### Removed
+
+- Breaking: `TranscriptEvent.Command` and `TranscriptEvent.Dir`. Use `Event.Tool.Command` and `Event.Tool.Dir`.
+
 ## [v0.28.0] - 2026-12-19
 
 ### Added

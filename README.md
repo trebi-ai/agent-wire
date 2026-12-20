@@ -155,7 +155,7 @@ The event model is the live one:
 | `EventInit` | once, at the session record | `SessionID` |
 | `EventUser` | one for each human prompt; it starts turn n | `Turn`, `Text` with `Text` on |
 | `EventAssistant` | one for each complete answer block, `Delta` false | `Text` with `Text` on |
-| `EventTool` | one for each closed tool call | `Tool.ID`, `Name`, `Input`, `Kind`, `Server` for MCP, `Status` (`completed`, `failed`, `cancelled`), `Paths` for edits, `ExitCode`; `Start` |
+| `EventTool` | one for each closed tool call | `Tool.ID`, `Name`, `Input`, `Kind`, `Command`, `Dir`, `Skill`, `File`, `Server` for MCP, `ServerTool`, `Status` (`completed`, `failed`, `cancelled`), `Paths` for edits, `ExitCode`; `Start` |
 | `EventUsage` | one for each model call | `Usage` with the live rules (`Input` without the cache read, `Reasoning` a part of `Output`), `Model` set, `MessageID` unique across sessions; `Start` when known |
 | `EventResult` | one for each ended turn | `Result.Usage` is the sum of the usage events of the turn, `Result.Subtype` is `success` or `interrupted` |
 
@@ -166,6 +166,56 @@ Stored Codex usage differs from live Codex usage in one point: the reader gives 
 A home of `""` uses `DefaultHome(h)`. The vendor home env overrides (`CODEX_HOME`, `PI_CODING_AGENT_DIR`) are not read; a caller with another home gives it as `home`. Codex rollouts (`~/.codex/sessions`), omp session files (`~/.omp/agent/sessions`), the OpenCode SQLite database and Claude transcripts (`~/.claude/projects`) have readers. Claude transcripts are `projects/*/<id>.jsonl`; a sub-agent is `projects/*/<parent>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` giving its agent type, task and model. A background task notification gives a second `EventTool` whose `Start` is the end of the preceding model answer and whose `SubAgent` marks a wait on a sub-agent. `TranscriptEvent.Refused` marks a tool call that the user refused.
 
 OpenCode (`OpenCode`, `OpenCode2`) reads `<home>/opencode/opencode.db`, where the home is the XDG data folder: a home of `""` gives `~/.local/share`, and `XDG_DATA_HOME` is not read. The database is opened read-only (`mode=ro`, `query_only`) with a 5-second busy timeout, and without `immutable=1`, so the reader sees committed WAL rows while OpenCode writes. Both table layouts are read: the 1.x layout (`session`, `message`, `part`) and the 2.x layout (`session_v2`, `session_message`, `session_part`). Every session of the database has `Path` set to the database file, `Size` 0 and `ModTime` equal to the `time_updated` of its session row; a 2.x row has harness `OpenCode2` and a 1.x row has `OpenCode`. An unknown table layout or a missing required column gives `ErrTranscriptFormat`. The reader never reads the OpenCode account and credential tables, and it does not read the old 1.x JSON session files.
+
+## Session use
+
+Each tool call of each harness gives the same facts. `ToolEvent.Command` is the shell text of a shell call, and `ToolEvent.Dir` is its work folder. `ToolEvent.Skill` is the name of the skill that a skill tool call loads. `ToolEvent.File` is the file of a read. `ToolEvent.Server` and `ToolEvent.ServerTool` name the MCP server and its tool.
+
+The harnesses do not report each fact in the same way:
+
+| Harness | Skill | MCP server | Command |
+| --- | --- | --- | --- |
+| Claude | skill tool (exact) | from the tool name (exact) | shell tool text |
+| Codex | `SKILL.md` read in a command (found) | given by the harness (exact) | command item text |
+| OpenCode | skill tool (exact) | split from the tool name with the known server names (exact) | shell tool text |
+| ACP | `SKILL.md` read with the read tool (found) | from the tool name where it has a known form (exact) | shell tool text |
+| pi | `SKILL.md` read (found) | from the tool name where it has a known form (exact) | shell tool text |
+
+`exact` means that the harness reports the fact itself. `found` means that the library sees a sign of the fact. The signs are a `SKILL.md` read and a command name in shell text.
+
+`SplitMCPTool(name, servers)` splits an MCP tool name into the server and the tool. It reads the Claude form `mcp__<server>__<tool>` with no help. With the names of the session servers, it also reads `<server>_<tool>` and `mcp_<server>_<tool>`. `ok` is false when no rule fits.
+
+The package `shellcmd` finds the commands of a shell script. `shellcmd.Script(text).Uses(dir)` gives one `Use` for each command, in order, with duplicates. A `Use` has `Name`, `Path` (the word as typed, when it has a slash), `Dir`, and `Sub` (the word after the command, for example `state` in `acme state set`). `Script(text).Unwrap()` takes the text out of a shell wrapper, for example `/bin/zsh -lc "..."`. The root package imports neither `shellcmd` nor the shell parser.
+
+The package `sessionuse` folds the events of one session into what the session used: the skills, the MCP servers and the commands. The events come from a live session or from a stored session.
+
+```go
+o := sessionuse.Options{
+	UserHome:   home,
+	Dir:        cwd,
+	Skills:     []agentwire.Skill{{Name: "acme", Dir: "/path/to/acme"}},
+	MCPServers: []string{"acme"},
+}
+f := sessionuse.NewFold(o)
+for ev := range sess.Events() {
+	f.Add(ev)
+}
+r := f.Report()
+```
+
+For a stored session, pass each `TranscriptEvent` of `ReadTranscript` to `f.AddTranscript`. `Report` gives three lists: `Skills`, `Servers` and `Commands`. Each entry has a count, the time of its first use, and the IDs of its tool calls. `Match` tells how the fold found the entry. `MatchExact` marks a skill tool call or an MCP tool call. `MatchFound` marks a `SKILL.md` read or a command name in shell text. Each list is in the order of the first use, then the name.
+
+The fold applies these rules:
+
+- A skill tool call adds a call to that skill. A call with the status `failed` or `cancelled` does not count.
+- A read of a `SKILL.md` adds a read. The path must be below a skill folder of a harness (`SkillFolders`), below a folder of `Options.SkillFolders`, below a folder with the name `skills`, or in the `Dir` of an item of `Options.Skills`. The fold compares paths only. It reads no file.
+- An MCP call adds a call to its server and to its tool. A failed call also counts.
+- A shell call adds one use for each command that `shellcmd` finds in its text. A failed call also counts.
+
+The fold has these limits:
+
+- The fold does not see a command that a script starts: a Python subprocess, or a shell script file. It reads only the shell text of the tool call.
+- A `SKILL.md` read is a strong sign, not proof, that the agent followed the skill.
 
 ## Harness folders
 
