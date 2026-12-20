@@ -270,7 +270,7 @@ func TestReadClaudeLiveNames(t *testing.T) {
 	}
 	tool := tools[0].Tool
 	if tool.ID != "toolu_m" || tool.Name != "mcp__srv__echo" || tool.Kind != ToolMCP || tool.Server != "srv" ||
-		tool.Input != `{"k":"v"}` || tool.Status != "completed" {
+		tool.ServerTool != "echo" || tool.Input != `{"k":"v"}` || tool.Status != "completed" {
 		t.Fatalf("tool = %+v", tool)
 	}
 }
@@ -356,8 +356,33 @@ func TestReadClaudeCommandDir(t *testing.T) {
 	if got == nil {
 		t.Fatalf("no tool event: %+v", r.Events)
 	}
-	if got.Command != "go test ./..." || got.Dir != "/work/app" {
-		t.Fatalf("command = %q dir = %q", got.Command, got.Dir)
+	if got.Tool == nil || got.Tool.Command != "go test ./..." || got.Tool.Dir != "/work/app" {
+		t.Fatalf("command and dir: %+v", got.Tool)
+	}
+}
+
+func TestReadClaudeToolFacts(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	data := strings.Join([]string{
+		`{"type":"user","sessionId":"s-1","cwd":"/work/acme","timestamp":"2026-12-10T10:00:00Z","message":{"role":"user","content":"read the guide"}}`,
+		`{"type":"assistant","sessionId":"s-1","cwd":"/work/acme","timestamp":"2026-12-10T10:00:01Z","message":{"id":"msg_1","model":"m","content":[{"type":"tool_use","id":"toolu_r","name":"Read","input":{"file_path":"/work/acme/guide.md"}},{"type":"tool_use","id":"toolu_s","name":"Skill","input":{"skill":"acme-check","args":"run"}}]}}`,
+		`{"type":"user","sessionId":"s-1","cwd":"/work/acme","timestamp":"2026-12-10T10:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_r","content":"ok"},{"type":"tool_result","tool_use_id":"toolu_s","content":"ok"}]}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tools := map[string]*ToolEvent{}
+	for _, ev := range tlTestToolEvents(tlTestRead(t, path, TranscriptOptions{Final: true})) {
+		tools[ev.Tool.ID] = ev.Tool
+	}
+	read := tools["toolu_r"]
+	if read == nil || read.Kind != ToolRead || read.File != "/work/acme/guide.md" || read.Command != "" || len(read.Paths) != 0 {
+		t.Fatalf("read: %+v", read)
+	}
+	skill := tools["toolu_s"]
+	if skill == nil || skill.Kind != ToolOther || skill.Skill != "acme-check" {
+		t.Fatalf("skill: %+v", skill)
 	}
 }
 

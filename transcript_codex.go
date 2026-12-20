@@ -466,14 +466,12 @@ func codexItemCompleted(st *codexState, p map[string]any, at time.Time, evID str
 		}
 		dir := firstNonEmpty(str(item["workdir"]), callDir(call), st.Info.Cwd)
 		*events = append(*events, TranscriptEvent{
-			Event: Event{Type: EventTool, At: itemAt, Turn: st.Turn, Tool: &ToolEvent{
+			Event: Event{Type: EventTool, At: itemAt, Turn: st.Turn, Tool: toolFacts(&ToolEvent{
 				ID: toolID, Name: "command", Kind: ToolExec, Input: codexCommandInput(item["command"]),
-				Status: status, ExitCode: exit,
-			}},
-			ID:      toolID,
-			Start:   start,
-			Command: cmd,
-			Dir:     dir,
+				Status: status, ExitCode: exit, Command: cmd, Dir: dir,
+			}, nil)},
+			ID:    toolID,
+			Start: start,
 		})
 	case "McpToolCall":
 		call := st.OpenCalls[id]
@@ -485,10 +483,10 @@ func codexItemCompleted(st *codexState, p map[string]any, at time.Time, evID str
 		}
 		toolID := firstNonEmpty(id, callID(call), evID)
 		*events = append(*events, TranscriptEvent{
-			Event: Event{Type: EventTool, At: itemAt, Turn: st.Turn, Tool: &ToolEvent{
+			Event: Event{Type: EventTool, At: itemAt, Turn: st.Turn, Tool: toolFacts(&ToolEvent{
 				ID: toolID, Name: "mcp:" + str(item["tool"]), Kind: ToolMCP, Server: str(item["server"]),
 				Input: jsonText(item["arguments"]), Status: status,
-			}},
+			}, nil)},
 			ID:    toolID,
 			Start: start,
 		})
@@ -502,18 +500,18 @@ func codexItemCompleted(st *codexState, p map[string]any, at time.Time, evID str
 		}
 		toolID := firstNonEmpty(id, callID(call), evID)
 		*events = append(*events, TranscriptEvent{
-			Event: Event{Type: EventTool, At: itemAt, Turn: st.Turn, Tool: &ToolEvent{
+			Event: Event{Type: EventTool, At: itemAt, Turn: st.Turn, Tool: toolFacts(&ToolEvent{
 				ID: toolID, Name: "fileChange", Kind: ToolEdit, Paths: codexFilePaths(item), Status: status,
-			}},
+			}, nil)},
 			ID:    toolID,
 			Start: start,
 		})
 	case "WebSearch":
 		toolID := firstNonEmpty(id, evID)
 		*events = append(*events, TranscriptEvent{
-			Event: Event{Type: EventTool, At: itemAt, Turn: st.Turn, Tool: &ToolEvent{
+			Event: Event{Type: EventTool, At: itemAt, Turn: st.Turn, Tool: toolFacts(&ToolEvent{
 				ID: toolID, Name: "web_search", Kind: ToolSearch, Status: "completed",
-			}},
+			}, nil)},
 			ID:    toolID,
 			Start: itemStart,
 		})
@@ -566,15 +564,14 @@ func codexResponseItem(st *codexState, p map[string]any, at time.Time, evID stri
 			cmd, dir = call.Command, call.Dir
 		}
 		*events = append(*events, TranscriptEvent{
-			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: &ToolEvent{
+			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: toolFacts(&ToolEvent{
 				ID: toolID, Name: name, Kind: kind, Input: input, Server: server, Status: "completed",
-			}},
+				Command: cmd, Dir: dir,
+			}, nil)},
 			ID:          toolID,
 			Start:       call.Start,
 			SubAgent:    sub,
 			SubSessions: subs,
-			Command:     cmd,
-			Dir:         dir,
 		})
 	}
 }
@@ -714,15 +711,14 @@ func codexCloseOpen(st *codexState, events *[]TranscriptEvent) {
 			cmd, dir = call.Command, call.Dir
 		}
 		*events = append(*events, TranscriptEvent{
-			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: &ToolEvent{
+			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: toolFacts(&ToolEvent{
 				ID: id, Name: name, Kind: kind, Input: input, Server: server, Status: "cancelled",
-			}},
+				Command: cmd, Dir: dir,
+			}, nil)},
 			ID:          id,
 			Start:       call.Start,
 			SubAgent:    sub,
 			SubSessions: subs,
-			Command:     cmd,
-			Dir:         dir,
 		})
 	}
 	st.OpenCalls = map[string]*codexCall{}

@@ -385,6 +385,34 @@ func TestOpenCodeToolStatus(t *testing.T) {
 	}
 }
 
+func TestOpenCodeShellFacts(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		fixture string
+		harness Harness
+		sid     string
+		calls   [][2]string
+	}{
+		{"v2", "db-v2-2.0.0", OpenCode2, "ses_main", [][2]string{{"call_shell", "ls"}, {"call_running", "sleep 1"}}},
+		{"v1", "db-v1-1.18.21", OpenCode, "ses_v1_main", [][2]string{{"call_v1_bash", "ls"}, {"call_v1_run", "sleep 1"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := tdTestOpenCodeHome(t, tc.fixture)
+			tr, err := FindTranscript(tc.harness, home, tc.sid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tools := tdTestOpenCodeTools(trTestRead(t, tr, TranscriptOptions{Final: true}))
+			for _, c := range tc.calls {
+				tool := tools[c[0]].Tool
+				if tool == nil || tool.Kind != ToolExec || tool.Command != c[1] || tool.Dir != "" {
+					t.Fatalf("%s: %+v", c[0], tool)
+				}
+			}
+		})
+	}
+}
+
 func TestOpenCodeHoldsOpenAssistant(t *testing.T) {
 	home := tdTestOpenCodeHome(t, "db-v2-2.0.0")
 	dbPath := openCodeDBPath(home)

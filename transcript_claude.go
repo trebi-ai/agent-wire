@@ -483,14 +483,13 @@ func claudeUser(st *claudeState, m map[string]any, msg map[string]any, at time.T
 						waitID = fmt.Sprintf("%s.%d", match[1], at.UnixMilli())
 					}
 					*events = append(*events, TranscriptEvent{
-						Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: &ToolEvent{
+						Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: toolFacts(&ToolEvent{
 							ID: match[1], Name: bg.Name, Kind: bg.Kind, Input: bg.Input, Server: bg.Server, Status: "completed",
-						}},
+							Command: bg.Command, Dir: bg.Dir,
+						}, nil)},
 						ID:       "wait:" + waitID,
 						Start:    st.TurnEnd,
 						SubAgent: bg.SubAgent,
-						Command:  bg.Command,
-						Dir:      bg.Dir,
 					})
 				}
 			}
@@ -607,16 +606,15 @@ func claudeResult(st *claudeState, result claudeToolResult, at time.Time, refuse
 		end = call.Start
 	}
 	*events = append(*events, TranscriptEvent{
-		Event: Event{Type: EventTool, At: end, Turn: call.Turn, Tool: &ToolEvent{
+		Event: Event{Type: EventTool, At: end, Turn: call.Turn, Tool: toolFacts(&ToolEvent{
 			ID: call.ID, Name: call.Name, Kind: call.Kind, Input: call.Input, Server: call.Server,
 			Status: status, Paths: toolPaths(call.Kind, call.Input),
-		}},
+			Command: call.Command, Dir: call.Dir,
+		}, nil)},
 		ID:       call.ID,
 		Start:    call.Start,
 		SubAgent: call.SubAgent,
 		Refused:  refused,
-		Command:  call.Command,
-		Dir:      call.Dir,
 	})
 }
 
@@ -693,15 +691,14 @@ func claudeCloseOpenTools(st *claudeState, events *[]TranscriptEvent) {
 			at = call.Start
 		}
 		*events = append(*events, TranscriptEvent{
-			Event: Event{Type: EventTool, At: at, Turn: call.Turn, Tool: &ToolEvent{
+			Event: Event{Type: EventTool, At: at, Turn: call.Turn, Tool: toolFacts(&ToolEvent{
 				ID: call.ID, Name: call.Name, Kind: call.Kind, Input: call.Input, Server: call.Server,
 				Status: "cancelled", Paths: toolPaths(call.Kind, call.Input),
-			}},
+				Command: call.Command, Dir: call.Dir,
+			}, nil)},
 			ID:       call.ID,
 			Start:    call.Start,
 			SubAgent: call.SubAgent,
-			Command:  call.Command,
-			Dir:      call.Dir,
 		})
 	}
 	st.Tools = map[string]*claudeCall{}

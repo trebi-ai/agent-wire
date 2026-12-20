@@ -1,6 +1,9 @@
 package agentwire
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -109,5 +112,37 @@ func TestReadOMPSubagentInfo(t *testing.T) {
 	}
 	if len([]rune(info.Task)) != 200 || info.Task == "" {
 		t.Fatalf("task len %d: %q", len([]rune(info.Task)), info.Task)
+	}
+}
+
+func TestReadOMPToolFacts(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "session.jsonl")
+	data := strings.Join([]string{
+		`{"type":"session","version":3,"id":"01a23456-789a-7bcd-8ef0-123456789abe","timestamp":"2026-12-17T10:00:00.000Z","cwd":"/work/acme"}`,
+		`{"type":"message","id":"e1","timestamp":"2026-12-17T10:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"run"}],"timestamp":1797501601000}}`,
+		`{"type":"message","id":"e2","timestamp":"2026-12-17T10:00:02.000Z","message":{"role":"assistant","model":"model-a","responseId":"resp-1","stopReason":"toolUse","timestamp":1797501602000,"completedAt":1797501603000,"content":[{"type":"toolCall","id":"call-done","name":"bash","arguments":{"command":"acme check"}},{"type":"toolCall","id":"call-open","name":"bash","arguments":{"command":"acme build"}}]}}`,
+		`{"type":"message","id":"e3","timestamp":"2026-12-17T10:00:03.500Z","message":{"role":"toolResult","toolCallId":"call-done","toolName":"bash","isError":false,"timestamp":1797501603500}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := trTestRead(t, Transcript{Harness: OMP, Path: path}, TranscriptOptions{Final: true})
+	if r.Info.Cwd != "/work/acme" {
+		t.Fatalf("cwd = %q", r.Info.Cwd)
+	}
+	tools := map[string]*ToolEvent{}
+	for _, ev := range r.Events {
+		if ev.Type == EventTool && ev.Tool != nil {
+			tools[ev.Tool.ID] = ev.Tool
+		}
+	}
+	done := tools["call-done"]
+	if done == nil || done.Kind != ToolExec || done.Command != "acme check" || done.Dir != "" || done.Status != "completed" {
+		t.Fatalf("done: %+v", done)
+	}
+	open := tools["call-open"]
+	if open == nil || open.Kind != ToolExec || open.Command != "acme build" || open.Dir != "" || open.Status != "cancelled" {
+		t.Fatalf("open: %+v", open)
 	}
 }

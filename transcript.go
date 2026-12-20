@@ -82,10 +82,6 @@ type TranscriptEvent struct {
 	Aside bool
 	// Refused marks a tool call that the user refused.
 	Refused bool
-	// Command is the shell text of a ToolExec call.
-	Command string
-	// Dir is the work folder of a shell call, when the vendor records one.
-	Dir string
 }
 
 // TranscriptRead is the result of a transcript read.

@@ -162,8 +162,15 @@ func TestReadCodexToolNames(t *testing.T) {
 	}
 	mcp := tools["call-mcp"]
 	if mcp.Tool.Name != "mcp:tool" || mcp.Tool.Kind != ToolMCP || mcp.Tool.Server != "srv" ||
-		mcp.Tool.Input != `{"k":"v"}` || mcp.Tool.Status != "completed" {
+		mcp.Tool.ServerTool != "tool" || mcp.Tool.Input != `{"k":"v"}` || mcp.Tool.Status != "completed" {
 		t.Fatalf("mcp: %+v", mcp.Tool)
+	}
+	// The item record and the call output of one MCP call give the same facts.
+	for _, ev := range r.Events {
+		if ev.Type == EventTool && ev.Tool != nil && ev.Tool.ID == "call-mcp" &&
+			(ev.Tool.Server != "srv" || ev.Tool.ServerTool != "tool") {
+			t.Fatalf("mcp event: %+v", ev.Tool)
+		}
 	}
 	edit := tools["call-edit"]
 	if edit.Tool.Name != "fileChange" || edit.Tool.Kind != ToolEdit || edit.Tool.Input != "" ||
@@ -264,8 +271,8 @@ func TestReadCodexCommandDir(t *testing.T) {
 	check := func(id, cmd, dir string) {
 		t.Helper()
 		ev := tools[id]
-		if ev.Tool == nil || ev.Command != cmd || ev.Dir != dir {
-			t.Fatalf("%s: command = %q dir = %q tool = %+v", id, ev.Command, ev.Dir, ev.Tool)
+		if ev.Tool == nil || ev.Tool.Command != cmd || ev.Tool.Dir != dir {
+			t.Fatalf("%s: %+v", id, ev.Tool)
 		}
 	}
 	check("c1", "ls -la", "/work/a")

@@ -514,14 +514,13 @@ func ompMessage(st *ompState, m map[string]any, lineAt time.Time, evID string, o
 			cmd = ompExecCommand(call.Arguments)
 		}
 		*events = append(*events, TranscriptEvent{
-			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: &ToolEvent{
+			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: toolFacts(&ToolEvent{
 				ID: callID, Name: name, Kind: kind, Input: call.Arguments, Status: status,
-				Paths: toolPaths(kind, call.Arguments),
-			}},
+				Paths: toolPaths(kind, call.Arguments), Command: cmd,
+			}, nil)},
 			ID:       callID,
 			Start:    call.Start,
 			SubAgent: name == "task",
-			Command:  cmd,
 		})
 	}
 }
@@ -577,14 +576,13 @@ func ompCloseOpen(st *ompState, events *[]TranscriptEvent) {
 			cmd = ompExecCommand(call.Arguments)
 		}
 		*events = append(*events, TranscriptEvent{
-			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: &ToolEvent{
+			Event: Event{Type: EventTool, At: at, Turn: st.Turn, Tool: toolFacts(&ToolEvent{
 				ID: id, Name: call.Name, Kind: kind, Input: call.Arguments, Status: "cancelled",
-				Paths: toolPaths(kind, call.Arguments),
-			}},
+				Paths: toolPaths(kind, call.Arguments), Command: cmd,
+			}, nil)},
 			ID:       id,
 			Start:    call.Start,
 			SubAgent: call.Name == "task",
-			Command:  cmd,
 		})
 	}
 	st.OpenCalls = map[string]*ompCall{}
