@@ -3,9 +3,14 @@ package agentwire
 import (
 	"context"
 	"encoding/json"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"maps"
+	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -205,5 +210,46 @@ func TestStartRequestJSON(t *testing.T) {
 	req.Credentials, req.FS, req.OnStderr = nil, nil, nil
 	if !reflect.DeepEqual(back, req) {
 		t.Errorf("round trip = %+v, want %+v", back, req)
+	}
+}
+
+// TestRootImportsNoShellParser keeps the shell parser and the two packages
+// that use it out of the root package: a consumer that only drives a session
+// does not link them.
+func TestRootImportsNoShellParser(t *testing.T) {
+	t.Parallel()
+	bad := []string{"mvdan.cc/sh/", "agent-wire/shellcmd", "agent-wire/sessionuse"}
+	var files []string
+	root, _ := filepath.Glob("*.go")
+	files = append(files, root...)
+	_ = filepath.WalkDir("internal", func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(path, ".go") {
+			files = append(files, path)
+		}
+		return nil
+	})
+	checked := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		checked++
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, f, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Errorf("%s: %v", f, err)
+			continue
+		}
+		for _, imp := range file.Imports {
+			path, _ := strconv.Unquote(imp.Path.Value)
+			for _, b := range bad {
+				if strings.Contains(path, b) {
+					t.Errorf("%s imports %s; the root package must not use the shell parser", f, path)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no Go file found")
 	}
 }

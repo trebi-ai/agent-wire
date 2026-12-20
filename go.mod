@@ -1,14 +1,15 @@
 module github.com/trebi-ai/agent-wire
 
-go 1.25.0
+go 1.26.0
 
 toolchain go1.26.5
 
-require golang.org/x/sys v0.47.0
+require golang.org/x/sys v0.50.0
 
 require (
 	go.uber.org/goleak v1.3.0
 	modernc.org/sqlite v1.59.0
+	mvdan.cc/sh/v3 v3.15.0
 )
 
 require (

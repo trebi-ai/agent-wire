@@ -177,3 +177,75 @@ func injTestAttachmentPaths(items []Attachment) []string {
 	}
 	return out
 }
+
+func TestSplitMCPTool(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		servers []string
+		server  string
+		tool    string
+	}{
+		{"mcp__acme-artifacts__publish_files", nil, "acme-artifacts", "publish_files"},
+		{"mcp__srv__a__b", nil, "srv", "a__b"},
+		{"acme_job", []string{"acme"}, "acme", "job"},
+		{"dev-browser-mcp_browser_snapshot", []string{"dev-browser-mcp"}, "dev-browser-mcp", "browser_snapshot"},
+		{"a_b_c", []string{"a", "a_b"}, "a_b", "c"},
+		{"mcp_srv_t", []string{"srv"}, "srv", "t"},
+		{"my_srv_t", []string{"my.srv"}, "my.srv", "t"},
+		{"Bash", nil, "", ""},
+		{"acme_job", nil, "", ""},
+		{"mcp__srv", nil, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server, tool, ok := SplitMCPTool(tt.name, tt.servers)
+			if tt.server == "" {
+				if ok {
+					t.Fatalf("SplitMCPTool(%q, %v) = %q, %q, true; want no split", tt.name, tt.servers, server, tool)
+				}
+				return
+			}
+			if !ok || server != tt.server || tool != tt.tool {
+				t.Fatalf("SplitMCPTool(%q, %v) = %q, %q, %v; want %q, %q", tt.name, tt.servers, server, tool, ok, tt.server, tt.tool)
+			}
+		})
+	}
+}
+
+func TestToolFacts(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		in   ToolEvent
+		srv  []string
+		want ToolEvent
+	}{
+		{"claude bash", ToolEvent{Name: "Bash", Kind: ToolExec, Input: `{"command":"ls"}`}, nil, ToolEvent{Kind: ToolExec, Command: "ls"}},
+		{"codex argv shell", ToolEvent{Name: "command", Kind: ToolExec, Input: `{"command":["/bin/zsh","-lc","jq ."]}`}, nil, ToolEvent{Kind: ToolExec, Command: "jq ."}},
+		{"codex argv", ToolEvent{Name: "command", Kind: ToolExec, Input: `{"command":["git","status"]}`}, nil, ToolEvent{Kind: ToolExec, Command: "git status"}},
+		{"cmd key", ToolEvent{Name: "shell", Kind: ToolExec, Input: `{"cmd":"ls"}`}, nil, ToolEvent{Kind: ToolExec, Command: "ls"}},
+		{"plain text input", ToolEvent{Name: "Bash", Kind: ToolExec, Input: `ls -la`}, nil, ToolEvent{Kind: ToolExec, Command: "ls -la"}},
+		{"workdir key", ToolEvent{Name: "Bash", Kind: ToolExec, Input: `{"command":"ls","workdir":"/w"}`}, nil, ToolEvent{Kind: ToolExec, Command: "ls", Dir: "/w"}},
+		{"cwd key", ToolEvent{Name: "exec", Kind: ToolExec, Input: `{"command":"ls","cwd":"/c"}`}, nil, ToolEvent{Kind: ToolExec, Command: "ls", Dir: "/c"}},
+		{"claude skill", ToolEvent{Name: "Skill", Kind: ToolOther, Input: `{"skill":"acme","args":"new"}`}, nil, ToolEvent{Kind: ToolOther, Skill: "acme"}},
+		{"opencode skill", ToolEvent{Name: "skill", Kind: ToolOther, Input: `{"name":"acme"}`}, nil, ToolEvent{Kind: ToolOther, Skill: "acme"}},
+		{"read file_path", ToolEvent{Name: "Read", Kind: ToolRead, Input: `{"file_path":"/a/SKILL.md"}`}, nil, ToolEvent{Kind: ToolRead, File: "/a/SKILL.md"}},
+		{"read filePath", ToolEvent{Name: "read", Kind: ToolRead, Input: `{"filePath":"/a/SKILL.md"}`}, nil, ToolEvent{Kind: ToolRead, File: "/a/SKILL.md"}},
+		{"read target_file", ToolEvent{Name: "read_file", Kind: ToolRead, Input: `{"target_file":"/a/SKILL.md"}`}, nil, ToolEvent{Kind: ToolRead, File: "/a/SKILL.md"}},
+		{"edit gives no file", ToolEvent{Name: "Edit", Kind: ToolEdit, Input: `{"file_path":"/a/x.go"}`}, nil, ToolEvent{Kind: ToolEdit}},
+		{"mcp name", ToolEvent{Name: "mcp__srv__echo", Kind: ToolMCP, Input: `{"a":1}`}, nil, ToolEvent{Kind: ToolMCP, Server: "srv", ServerTool: "echo"}},
+		{"mcp name sets kind", ToolEvent{Name: "acme_job", Kind: ToolOther}, []string{"acme"}, ToolEvent{Kind: ToolMCP, Server: "acme", ServerTool: "job"}},
+		{"codex mcp prefix", ToolEvent{Name: "mcp:echo", Kind: ToolMCP, Server: "srv"}, nil, ToolEvent{Kind: ToolMCP, Server: "srv", ServerTool: "echo"}},
+		{"driver facts stay", ToolEvent{Name: "command", Kind: ToolExec, Command: "keep", Dir: "/keep", Input: `{"command":"ls","cwd":"/c"}`}, nil, ToolEvent{Kind: ToolExec, Command: "keep", Dir: "/keep"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := *toolFacts(&tt.in, tt.srv)
+			got.ID, got.Name, got.Input, got.Output, got.Status, got.Paths, got.ExitCode = "", "", "", "", "", nil, nil
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("toolFacts = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

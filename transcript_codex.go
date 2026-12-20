@@ -662,25 +662,6 @@ func codexArgumentsMap(s string) map[string]any {
 	return m
 }
 
-func codexCommandInput(v any) string {
-	switch t := v.(type) {
-	case string:
-		return t
-	case []any:
-		parts := make([]string, 0, len(t))
-		for _, x := range t {
-			if s, ok := x.(string); ok {
-				parts = append(parts, s)
-			}
-		}
-		if len(parts) == 3 && (parts[1] == "-c" || parts[1] == "-lc") {
-			return parts[2]
-		}
-		return strings.Join(parts, " ")
-	}
-	return ""
-}
-
 func codexFilePaths(item map[string]any) []string {
 	switch c := item["changes"].(type) {
 	case map[string]any:

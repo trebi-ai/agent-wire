@@ -117,8 +117,21 @@ type ToolEvent struct {
 	Input  string
 	Output string
 	Status string // started|completed|failed|cancelled
-	// Server is the MCP server of a ToolMCP call, when the vendor tells it.
+	// Server is the MCP server of a ToolMCP call. The vendor tells it, or
+	// the tool name holds it (mcp__<server>__<tool>).
 	Server string
+	// ServerTool is the name of the tool on Server, for example publish_files
+	// for mcp__claude-artifacts__publish_files.
+	ServerTool string
+	// Command is the shell text of a ToolExec call.
+	Command string
+	// Dir is the work folder of a ToolExec call when the vendor names one for
+	// the call. Else it is empty and the session work folder applies.
+	Dir string
+	// Skill is the skill name of a skill tool call, as the agent gave it.
+	Skill string
+	// File is the file that a ToolRead call opens, when the input names one.
+	File string
 	// Paths lists the files an edit touches, where the protocol says so.
 	Paths    []string
 	ExitCode *int
