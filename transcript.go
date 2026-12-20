@@ -82,6 +82,14 @@ type TranscriptEvent struct {
 	Aside bool
 	// Refused marks a tool call that the user refused.
 	Refused bool
+	// Command is the shell text of a ToolExec call.
+	//
+	// Deprecated: it is a copy of Tool.Command. A later release removes it.
+	Command string
+	// Dir is the work folder of a shell call, when the vendor records one.
+	//
+	// Deprecated: it is a copy of Tool.Dir. A later release removes it.
+	Dir string
 }
 
 // TranscriptRead is the result of a transcript read.
@@ -188,6 +196,11 @@ func ReadTranscript(ctx context.Context, t Transcript, cur TranscriptCursor, o T
 		read, err = readOpenCode(ctx, t, cur, o)
 	default:
 		return TranscriptRead{}, ErrUnsupported
+	}
+	for i := range read.Events {
+		if t := read.Events[i].Tool; t != nil {
+			read.Events[i].Command, read.Events[i].Dir = t.Command, t.Dir
+		}
 	}
 	if err != nil || len(o.Only) == 0 {
 		return read, err

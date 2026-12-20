@@ -274,6 +274,10 @@ func TestReadCodexCommandDir(t *testing.T) {
 		if ev.Tool == nil || ev.Tool.Command != cmd || ev.Tool.Dir != dir {
 			t.Fatalf("%s: %+v", id, ev.Tool)
 		}
+		// The deprecated fields are copies of the tool facts.
+		if ev.Command != cmd || ev.Dir != dir {
+			t.Fatalf("%s: deprecated command and dir: %q, %q", id, ev.Command, ev.Dir)
+		}
 	}
 	check("c1", "ls -la", "/work/a")
 	check("c2", "echo hi", "/work/b")

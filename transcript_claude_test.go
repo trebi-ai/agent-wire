@@ -359,6 +359,10 @@ func TestReadClaudeCommandDir(t *testing.T) {
 	if got.Tool == nil || got.Tool.Command != "go test ./..." || got.Tool.Dir != "/work/app" {
 		t.Fatalf("command and dir: %+v", got.Tool)
 	}
+	// The deprecated fields are copies of the tool facts.
+	if got.Command != got.Tool.Command || got.Dir != got.Tool.Dir {
+		t.Fatalf("deprecated command and dir: %q, %q", got.Command, got.Dir)
+	}
 }
 
 func TestReadClaudeToolFacts(t *testing.T) {

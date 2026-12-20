@@ -181,6 +181,8 @@ The harnesses do not report each fact in the same way:
 | ACP | `SKILL.md` read with the read tool (found) | from the tool name where it has a known form (exact) | shell tool text |
 | pi | `SKILL.md` read (found) | from the tool name where it has a known form (exact) | shell tool text |
 
+`TranscriptEvent.Command` and `TranscriptEvent.Dir` are deprecated copies of `Event.Tool.Command` and `Event.Tool.Dir`. A later release removes them.
+
 `exact` means that the harness reports the fact itself. `found` means that the library sees a sign of the fact. The signs are a `SKILL.md` read and a command name in shell text.
 
 `SplitMCPTool(name, servers)` splits an MCP tool name into the server and the tool. It reads the Claude form `mcp__<server>__<tool>` with no help. With the names of the session servers, it also reads `<server>_<tool>` and `mcp_<server>_<tool>`. `ok` is false when no rule fits.

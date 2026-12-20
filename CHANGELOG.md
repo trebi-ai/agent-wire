@@ -18,9 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The tool names of an injected MCP server have `Kind` `mcp` in OpenCode and in ACP.
 - The module needs Go 1.26.0, because the shell parser needs it.
 
-### Removed
+### Deprecated
 
-- Breaking: `TranscriptEvent.Command` and `TranscriptEvent.Dir`. Use `Event.Tool.Command` and `Event.Tool.Dir`.
+- `TranscriptEvent.Command` and `TranscriptEvent.Dir`. Each is a copy of `Event.Tool.Command` and `Event.Tool.Dir`. A later release removes the two fields.
 
 ## [v0.28.0] - 2026-12-19
 
