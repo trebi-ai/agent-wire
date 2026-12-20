@@ -2,6 +2,7 @@ package agentwire
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -66,6 +67,10 @@ func TestFakeDriverScriptEventOrder(t *testing.T) {
 	}
 	if tool := events[2].Tool; tool == nil || tool.ID != "t1" || tool.Name != "Bash" || tool.Status != "started" {
 		t.Fatalf("tool start event = %+v", events[2].Tool)
+	}
+	// A frame with no input gives an empty input, and the name gives the kind.
+	if tool := events[2].Tool; tool.Kind != ToolExec || tool.Input != "" || tool.Command != "" {
+		t.Fatalf("tool start facts = %+v", tool)
 	}
 	if tool := events[3].Tool; tool == nil || tool.ID != "t1" || tool.Status != "completed" {
 		t.Fatalf("tool completion event = %+v", events[3].Tool)
@@ -222,5 +227,47 @@ func TestFakeDriverOverridesHarnessOnRuntime(t *testing.T) {
 	}
 	if sess.Provider() != string(Fake) {
 		t.Fatalf("session provider = %q, want fake", sess.Provider())
+	}
+}
+
+// TestFakeToolFrameFacts pins the tool frame: the kind comes from the kind key
+// or from the tool name, an object input becomes its JSON text, and the frame
+// gives the same facts as a vendor frame.
+func TestFakeToolFrameFacts(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		frame string
+		input string
+		want  ToolEvent
+		paths []string
+	}{
+		{"tool name gives the kind", `{"type":"tool","id":"t1","name":"Bash","input":{"command":"ls"}}`, `{"command":"ls"}`, ToolEvent{Kind: ToolExec, Command: "ls"}, nil},
+		{"kind key", `{"type":"tool","id":"t1","name":"command","kind":"exec","input":{"command":"ls","cwd":"/w"}}`, `{"command":"ls","cwd":"/w"}`, ToolEvent{Kind: ToolExec, Command: "ls", Dir: "/w"}, nil},
+		{"skill", `{"type":"tool","id":"t1","name":"Skill","input":{"skill":"acme"}}`, `{"skill":"acme"}`, ToolEvent{Kind: ToolOther, Skill: "acme"}, nil},
+		{"read", `{"type":"tool","id":"t1","name":"Read","input":{"file_path":"/a/SKILL.md"}}`, `{"file_path":"/a/SKILL.md"}`, ToolEvent{Kind: ToolRead, File: "/a/SKILL.md"}, nil},
+		{"edit paths", `{"type":"tool","id":"t1","name":"Edit","input":{"file_path":"/a/x.go"}}`, `{"file_path":"/a/x.go"}`, ToolEvent{Kind: ToolEdit}, []string{"/a/x.go"}},
+		{"mcp name", `{"type":"tool","id":"t1","name":"mcp__acme__echo","input":{"text":"hi"}}`, `{"text":"hi"}`, ToolEvent{Kind: ToolMCP, Server: "acme", ServerTool: "echo"}, nil},
+		{"string input", `{"type":"tool","id":"t1","name":"Bash","input":"ls -la"}`, `ls -la`, ToolEvent{Kind: ToolExec, Command: "ls -la"}, nil},
+		{"no input", `{"type":"tool","id":"t1","name":"Bash"}`, "", ToolEvent{Kind: ToolExec}, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			evs := (&fakeProtocol{}).Parse([]byte(tc.frame))
+			if len(evs) != 1 || evs[0].Type != EventTool || evs[0].Tool == nil {
+				t.Fatalf("events = %+v", evs)
+			}
+			tool := evs[0].Tool
+			if tool.ID != "t1" || tool.Status != "started" || tool.Input != tc.input {
+				t.Fatalf("tool event = %+v", tool)
+			}
+			if got := cpTestFacts(tool); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("facts = %+v, want %+v", got, tc.want)
+			}
+			if !slices.Equal(tool.Paths, tc.paths) {
+				t.Fatalf("paths = %q, want %q", tool.Paths, tc.paths)
+			}
+		})
 	}
 }

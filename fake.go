@@ -341,11 +341,17 @@ func (p *fakeProtocol) Parse(line []byte) []Event {
 	case "user":
 		return []Event{{Type: EventUser, Text: text("text")}}
 	case "tool":
-		return []Event{{Type: EventTool, Tool: &ToolEvent{
-			ID: text("id"), Name: text("name"),
-			Input: text("input"), Output: text("output"),
+		name := text("name")
+		kind := ToolKind(orDefault(text("kind"), ""))
+		if kind == "" {
+			kind = classifyToolName(name)
+		}
+		input := fakeToolInput(m["input"])
+		return []Event{{Type: EventTool, Tool: toolFacts(&ToolEvent{
+			ID: text("id"), Name: name, Kind: kind,
+			Input: input, Output: text("output"), Paths: toolPaths(kind, input),
 			Status: orDefault(text("status"), "started"),
-		}}}
+		}, nil)}}
 	case "permission":
 		return []Event{{Type: EventPermission, Permission: &Permission{
 			ID: text("id"), Tool: text("tool"), Question: text("question"),
@@ -383,6 +389,20 @@ func (p *fakeProtocol) Parse(line []byte) []Event {
 		return []Event{{Type: EventStatus, Status: SessionStatus(text("status"))}}
 	}
 	return nil
+}
+
+// fakeToolInput reads the input of a fake tool frame. A string stays as it
+// is, and an object or a list becomes its JSON text, as the vendors send it.
+func fakeToolInput(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	default:
+		b, _ := json.Marshal(t)
+		return string(b)
+	}
 }
 
 // fakeUsage reads the usage keys of a fake frame.
