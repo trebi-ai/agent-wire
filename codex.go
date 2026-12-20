@@ -948,12 +948,14 @@ func (p *codexProtocol) parseItem(method string, params map[string]any) []Event 
 		}
 	case "commandExecution":
 		output := cmp.Or(str(item["aggregatedOutput"]), str(item["output"]))
-		command := str(item["command"])
+		command := codexCommandInput(item["command"])
 		if code := codexExitCode(item["exitCode"]); code != nil && *code != 0 {
 			status = "failed"
 		}
+		dir := cmp.Or(str(item["cwd"]), p.cwd)
 		return []Event{{Type: EventTool, Background: p.noteExec(id, item["processId"], completed), Tool: &ToolEvent{
 			ID: id, Name: "command", Kind: ToolExec, Input: command, Output: output, Status: status,
+			Command: command, Dir: dir,
 		}}}
 	case "fileChange":
 		return []Event{{Type: EventTool, Tool: &ToolEvent{
@@ -968,7 +970,7 @@ func (p *codexProtocol) parseItem(method string, params map[string]any) []Event 
 		}
 		return []Event{{Type: EventTool, Tool: &ToolEvent{
 			ID: id, Name: "mcp:" + str(item["tool"]), Kind: ToolMCP, Input: args, Status: status,
-			Server: str(item["server"]),
+			Server: str(item["server"]), ServerTool: str(item["tool"]),
 		}}}
 	case "webSearch":
 		return []Event{{Type: EventTool, Tool: &ToolEvent{ID: id, Name: "web_search", Kind: ToolSearch, Status: status}}}

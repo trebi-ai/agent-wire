@@ -335,11 +335,14 @@ func TestCodexHandshakeAndTurn(t *testing.T) {
 	}
 }
 
-// TestCodexItemEvents maps the codex item notifications to tool events.
+// TestCodexItemEvents maps the codex item notifications to tool events, with
+// the command and the work folder of a command item and the server tool of an
+// MCP call.
 func TestCodexItemEvents(t *testing.T) {
-	peer, s, _ := coaTestStartCodex(t, StartRequest{}, coaTestCodexHandshake)
+	peer, s, _ := coaTestStartCodex(t, StartRequest{WorkingDir: "/s"}, coaTestCodexHandshake)
 	events := coaTestWatch(t, s.Events())
 
+	// With no cwd on the item, the session cwd is the work folder.
 	peer.notify("item/started", map[string]any{"item": map[string]any{
 		"id": "i1", "type": "commandExecution", "command": "ls -la", "aggregatedOutput": "total 0",
 	}})
@@ -350,6 +353,9 @@ func TestCodexItemEvents(t *testing.T) {
 	if started.Tool.Input != "ls -la" {
 		t.Fatalf("command input: %+v", started.Tool)
 	}
+	if started.Tool.Command != "ls -la" || started.Tool.Dir != "/s" {
+		t.Fatalf("command facts: %+v", started.Tool)
+	}
 
 	peer.notify("item/completed", map[string]any{"item": map[string]any{
 		"id": "i1", "type": "commandExecution", "command": "ls -la", "exitCode": 2,
@@ -357,6 +363,17 @@ func TestCodexItemEvents(t *testing.T) {
 	completed := events.next(EventTool)
 	if completed.Tool == nil || completed.Tool.Status != "failed" {
 		t.Fatalf("command completed: %+v", completed.Tool)
+	}
+
+	// The cwd of the item wins over the session cwd, and an argv command
+	// gives the text of its shell.
+	peer.notify("item/started", map[string]any{"item": map[string]any{
+		"id": "i4", "type": "commandExecution", "cwd": "/w",
+		"command": []any{"/bin/zsh", "-lc", "jq ."},
+	}})
+	argv := events.next(EventTool)
+	if argv.Tool == nil || argv.Tool.Command != "jq ." || argv.Tool.Dir != "/w" || argv.Tool.Input != "jq ." {
+		t.Fatalf("argv command: %+v", argv.Tool)
 	}
 
 	peer.notify("item/started", map[string]any{"item": map[string]any{
@@ -375,11 +392,14 @@ func TestCodexItemEvents(t *testing.T) {
 	}
 
 	peer.notify("item/started", map[string]any{"item": map[string]any{
-		"id": "i3", "type": "mcpToolCall", "tool": "echo", "arguments": map[string]any{"text": "hi"},
+		"id": "i3", "type": "mcpToolCall", "server": "srv", "tool": "echo", "arguments": map[string]any{"text": "hi"},
 	}})
 	mcp := events.next(EventTool)
 	if mcp.Tool == nil || mcp.Tool.Kind != ToolMCP || mcp.Tool.Name != "mcp:echo" {
 		t.Fatalf("mcp tool: %+v", mcp.Tool)
+	}
+	if mcp.Tool.Server != "srv" || mcp.Tool.ServerTool != "echo" {
+		t.Fatalf("mcp facts: %+v", mcp.Tool)
 	}
 }
 
