@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -229,6 +230,63 @@ func TestPiMessageUpdateDelta(t *testing.T) {
 
 	if evs := proto.Parse([]byte(`{"type":"message_update","assistantMessageEvent":{"type":"message_stop"}}`)); len(evs) != 0 {
 		t.Fatalf("unknown update events = %+v", evs)
+	}
+}
+
+// TestPiToolFacts pins the facts of the pi tool frames, one frame per shape
+// that gives a tool event. The input keys of pi are not recorded, so the test
+// pins the rule and not the vendor: an exec call takes the command and the
+// work folder from its input, a read takes the file, and the name of an MCP
+// call splits with no help.
+func TestPiToolFacts(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		frame string
+		want  ToolEvent
+	}{
+		{
+			"tool_execution_start bash",
+			`{"type":"tool_execution_start","id":"t1","tool":"bash","input":{"command":"ls","cwd":"/w"}}`,
+			ToolEvent{Kind: ToolExec, Command: "ls", Dir: "/w"},
+		},
+		{
+			"tool_execution_start read",
+			`{"type":"tool_execution_start","id":"t2","tool":"read","input":{"path":"/a/SKILL.md"}}`,
+			ToolEvent{Kind: ToolRead, File: "/a/SKILL.md"},
+		},
+		{
+			"tool_execution_end keeps the facts of its input",
+			`{"type":"tool_execution_end","id":"t1","tool":"bash","input":{"command":"ls"},"output":"a"}`,
+			ToolEvent{Kind: ToolExec, Command: "ls"},
+		},
+		{
+			"toolCall block",
+			`{"type":"message_start","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"bash","arguments":{"command":"ls"}}]}}`,
+			ToolEvent{Kind: ToolExec, Command: "ls"},
+		},
+		{
+			"toolResult block has no input",
+			`{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolResult","id":"c1","name":"bash","content":[{"type":"text","text":"ok"}]}]}}`,
+			ToolEvent{Kind: ToolExec},
+		},
+		{
+			"tool_use update",
+			`{"type":"message_update","assistantMessageEvent":{"type":"tool_use","id":"c2","name":"mcp__acme__echo"}}`,
+			ToolEvent{Kind: ToolMCP, Server: "acme", ServerTool: "echo"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			evs := cpTestPiProto(PermissionPolicy{}, "").Parse([]byte(tc.frame))
+			if len(evs) != 1 || evs[0].Type != EventTool || evs[0].Tool == nil {
+				t.Fatalf("events = %+v", evs)
+			}
+			if got := cpTestFacts(evs[0].Tool); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("facts = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
 

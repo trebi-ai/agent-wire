@@ -363,10 +363,10 @@ func (p *piProtocol) Parse(line []byte) []Event {
 		if str(m["type"]) == "tool_execution_end" {
 			status = "completed"
 		}
-		return []Event{{Type: EventTool, Tool: &ToolEvent{
+		return []Event{{Type: EventTool, Tool: toolFacts(&ToolEvent{
 			ID: str(m["id"]), Name: name, Kind: kind, Input: input,
 			Output: str(m["output"]), Paths: toolPaths(kind, input), Status: status,
-		}}}
+		}, nil)}}
 	case "permission_request", "permission":
 		return p.parsePermission(m)
 	case "agent_end":
@@ -405,14 +405,14 @@ func (p *piProtocol) parseUpdate(m map[string]any) []Event {
 		}
 	case "tool_use", "tool_call":
 		name := str(ev["name"])
-		return []Event{{Type: EventTool, Tool: &ToolEvent{
+		return []Event{{Type: EventTool, Tool: toolFacts(&ToolEvent{
 			ID: str(ev["id"]), Name: name, Kind: classifyToolName(name), Status: "started",
-		}}}
+		}, nil)}}
 	case "tool_result":
 		name := str(ev["name"])
-		return []Event{{Type: EventTool, Tool: &ToolEvent{
+		return []Event{{Type: EventTool, Tool: toolFacts(&ToolEvent{
 			ID: str(ev["id"]), Name: name, Kind: classifyToolName(name), Status: "completed",
-		}}}
+		}, nil)}}
 	}
 	return nil
 }
@@ -489,16 +489,16 @@ func (p *piProtocol) parseMessage(kind string, m map[string]any) []Event {
 				}
 			}
 			kind := classifyToolName(name)
-			out = append(out, Event{Type: EventTool, Tool: &ToolEvent{
+			out = append(out, Event{Type: EventTool, Tool: toolFacts(&ToolEvent{
 				ID: str(block["id"]), Name: name, Kind: kind, Input: input,
 				Paths: toolPaths(kind, input), Status: "started",
-			}})
+			}, nil)})
 		case "toolResult":
 			name := str(block["name"])
-			out = append(out, Event{Type: EventTool, Tool: &ToolEvent{
+			out = append(out, Event{Type: EventTool, Tool: toolFacts(&ToolEvent{
 				ID: str(block["id"]), Name: name, Kind: classifyToolName(name),
 				Output: flattenContent(block["content"]), Status: "completed",
-			}})
+			}, nil)})
 		}
 	}
 	if kind == "message_end" {
