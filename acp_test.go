@@ -1416,7 +1416,9 @@ func TestGrokLoad(t *testing.T) {
 	}
 }
 
-// TestGrokSkill replays the recorded turn that reads an injected skill.
+// TestGrokSkill replays the recorded turn that reads an injected skill. The
+// read events carry the file: the call, and the update with kind read whose
+// title is "Read `<path>`".
 func TestGrokSkill(t *testing.T) {
 	_, s, events, replay := acpTestStartReplay(t, acpGrok, StartRequest{}, "grok/skill.ndjson")
 	if err := s.Prompt(context.Background(), Prompt{Text: "use the skill"}); err != nil {
@@ -1426,6 +1428,112 @@ func TestGrokSkill(t *testing.T) {
 	text, tools, res := acpTestTurn(t, events)
 	if res.Type != EventResult || res.Result.Subtype != "success" || !strings.Contains(text, "SKILL-LIME") || len(tools) == 0 {
 		t.Fatalf("skill turn: %q tools=%d %+v", text, len(tools), res)
+	}
+	const file = "/tmp/ws/plugin/skills/spike-marker/SKILL.md"
+	var names []string
+	for _, tool := range tools {
+		if tool.Kind != ToolRead {
+			continue
+		}
+		names = append(names, tool.Name)
+		if tool.File != file {
+			t.Fatalf("read event %q: file = %q, want %q", tool.Name, tool.File, file)
+		}
+	}
+	if want := []string{"read_file", "Read `" + file + "`"}; !slices.Equal(names, want) {
+		t.Fatalf("read events = %q, want %q: %+v", names, want, tools)
+	}
+}
+
+// TestACPToolFacts replays the recorded shell turns: each exec event that
+// carries an input has the command, and an update that carries none has no
+// command.
+func TestACPToolFacts(t *testing.T) {
+	tests := []struct {
+		kind    acpKind
+		fixture string
+		command string
+	}{
+		{acpGrok, "grok/turn_tool.ndjson", "printf GROK-SHELL"},
+		{acpOMP, "omp/turn_tool.ndjson", "printf SPIKE-SHELL"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.fixture, func(t *testing.T) {
+			_, s, events, replay := acpTestStartReplay(t, tc.kind, StartRequest{}, tc.fixture)
+			if err := s.Prompt(context.Background(), Prompt{Text: "run"}); err != nil {
+				t.Fatal(err)
+			}
+			replay()
+			_, tools, res := acpTestTurn(t, events)
+			if res.Type != EventResult || res.Result.Subtype != "success" {
+				t.Fatalf("turn result: %+v", res)
+			}
+			var exec, other int
+			for _, tool := range tools {
+				if tool.Kind != ToolExec {
+					if tool.Command != "" {
+						t.Fatalf("a tool that is not an exec has a command: %+v", tool)
+					}
+					other++
+					continue
+				}
+				exec++
+				if tool.Command != tc.command {
+					t.Fatalf("exec event %q: command = %q, want %q", tool.Name, tool.Command, tc.command)
+				}
+			}
+			if exec == 0 || other == 0 {
+				t.Fatalf("exec events = %d, other tool events = %d: %+v", exec, other, tools)
+			}
+		})
+	}
+}
+
+// TestACPToolEventFacts pins the rules that the recorded turns do not show:
+// the cwd of the input is the work folder, the name of an injected server
+// splits a tool name, and an update with no title and no input has no facts.
+func TestACPToolEventFacts(t *testing.T) {
+	tests := []struct {
+		name    string
+		servers []MCPServer
+		update  map[string]any
+		want    ToolEvent
+	}{
+		{
+			name:   "cwd",
+			update: map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "kind": "execute", "title": "Run", "rawInput": map[string]any{"command": "ls", "cwd": "/w"}},
+			want:   ToolEvent{Kind: ToolExec, Command: "ls", Dir: "/w"},
+		},
+		{
+			name:    "injected server",
+			servers: []MCPServer{{Name: "acme"}},
+			update:  map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "acme_job", "rawInput": map[string]any{"x": 1}},
+			want:    ToolEvent{Kind: ToolMCP, Server: "acme", ServerTool: "job"},
+		},
+		{
+			name:   "no injected server",
+			update: map[string]any{"sessionUpdate": "tool_call", "toolCallId": "t1", "title": "acme_job", "rawInput": map[string]any{"x": 1}},
+			want:   ToolEvent{Kind: ToolOther},
+		},
+		{
+			name:   "update with no title or input",
+			update: map[string]any{"sessionUpdate": "tool_call_update", "toolCallId": "t1", "status": "completed"},
+			want:   ToolEvent{Kind: ToolOther},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			peer, s, _ := coaTestStartACP(t, acpOMP, StartRequest{MCPServers: tc.servers}, coaTestACPAgent)
+			events := coaTestWatch(t, s.Events())
+			peer.notify("session/update", coaTestUpdate("ses_1", tc.update))
+			ev := events.next(EventTool)
+			if ev.Tool == nil || ev.Tool.ID != "t1" {
+				t.Fatalf("tool event: %+v", ev.Tool)
+			}
+			if got := cpTestFacts(ev.Tool); !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("facts = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }
 

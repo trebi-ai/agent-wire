@@ -1265,11 +1265,11 @@ func (p *acpProtocol) toolEvent(update map[string]any, status string) *ToolEvent
 			input = string(b)
 		}
 	}
-	return &ToolEvent{
+	return toolFacts(&ToolEvent{
 		ID: str(update["toolCallId"]), Name: name, Kind: kind,
 		Input: input, Output: acpToolOutput(update["content"]), Status: status,
 		Paths: toolPaths(kind, input),
-	}
+	}, mcpNames(p.mcpServers))
 }
 
 // acpToolOutput renders ACP tool call content blocks: nested text, plain text
