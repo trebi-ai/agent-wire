@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -606,5 +608,52 @@ func TestMCPOverInMemoryTransport(t *testing.T) {
 	}
 	if err := set.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestStartOnlyMCPTools checks that Only drops every tool that is not from an
+// MCP server of the request.
+func TestStartOnlyMCPTools(t *testing.T) {
+	server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1.0.0"}, nil)
+	server.AddTool(&mcp.Tool{Name: "ping", InputSchema: &jsonschema.Schema{Type: "object"}},
+		func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			return &mcp.CallToolResult{}, nil
+		})
+	web := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+	defer web.Close()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), []byte("---\nname: deploy\ndescription: Ship.\n---\nRun."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := &scriptModel{scripts: [][]StreamPart{textParts("ok")}}
+	d := NewDriver(Config{
+		NewModel:     func(agentwire.Credentials, string) (Model, error) { return m, nil },
+		BuiltinTools: true,
+		ToolSets:     []ToolSet{StaticTools("own", echoTool())},
+		ToolSetFuncs: []func(context.Context) (ToolSet, error){
+			func(context.Context) (ToolSet, error) { return StaticTools("own2", echoTool()), nil },
+		},
+	})
+	defer d.Close()
+	ctx := context.Background()
+	s, err := d.Start(ctx, agentwire.StartRequest{
+		SessionID:   "only",
+		Credentials: &agentwire.Credentials{},
+		Permissions: agentwire.PermissionPolicy{Only: true},
+		MCPServers:  []agentwire.MCPServer{{Name: "app", URL: web.URL}},
+		Skills:      []agentwire.Skill{{Name: "deploy", Dir: dir}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close(ctx)
+	if err := s.Prompt(ctx, agentwire.Prompt{Text: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	collect(t, s.(*session))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if tools := m.calls[0].Tools; len(tools) != 1 || tools[0].Name != "mcp__app__ping" {
+		t.Fatalf("tools = %+v", tools)
 	}
 }

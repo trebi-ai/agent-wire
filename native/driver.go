@@ -174,13 +174,16 @@ func (d *Driver) open(ctx context.Context, req agentwire.StartRequest) (agentwir
 		return nil, err
 	}
 
-	skills, err := LoadSkills(req.Skills)
-	if err != nil {
-		closeTools()
-		return nil, err
-	}
-	if act := skills.ActivateTool(); act != nil {
-		tools = append(tools, nativeTool{tool: act, spec: act.Spec()})
+	// Skills are not MCP tools, so Only drops them.
+	var skills SkillCatalog
+	if !req.Permissions.Only {
+		if skills, err = LoadSkills(req.Skills); err != nil {
+			closeTools()
+			return nil, err
+		}
+		if act := skills.ActivateTool(); act != nil {
+			tools = append(tools, nativeTool{tool: act, spec: act.Spec()})
+		}
 	}
 
 	system := strings.TrimSpace(req.Instructions)
@@ -250,7 +253,8 @@ func (d *Driver) open(ctx context.Context, req agentwire.StartRequest) (agentwir
 }
 
 // assembleTools opens every ToolSet of one session: the consumer sets, one
-// MCPToolSet per StartRequest.MCPServer, and the built-in file tools.
+// MCPToolSet per StartRequest.MCPServer, and the built-in file tools. With
+// Permissions.Only it opens the MCP servers only.
 func (d *Driver) assembleTools(ctx context.Context, req agentwire.StartRequest) ([]nativeTool, func(), error) {
 	var out []nativeTool
 	var opened []int
@@ -264,8 +268,14 @@ func (d *Driver) assembleTools(ctx context.Context, req agentwire.StartRequest) 
 		return nil, nil, err
 	}
 
-	sets := append([]ToolSet(nil), d.cfg.ToolSets...)
-	for _, f := range d.cfg.ToolSetFuncs {
+	var sets []ToolSet
+	funcs, builtin := d.cfg.ToolSetFuncs, d.cfg.BuiltinTools
+	if req.Permissions.Only {
+		funcs, builtin = nil, false
+	} else {
+		sets = append(sets, d.cfg.ToolSets...)
+	}
+	for _, f := range funcs {
 		ts, err := f(ctx)
 		if err != nil {
 			return fail(err)
@@ -281,7 +291,7 @@ func (d *Driver) assembleTools(ctx context.Context, req agentwire.StartRequest) 
 		sets = append(sets, ts)
 		opened = append(opened, d.track(ts))
 	}
-	if d.cfg.BuiltinTools {
+	if builtin {
 		sets = append(sets, StaticTools("fs", newBuiltinTools(builtinOptions{
 			Root:         req.WorkingDir,
 			Env:          envSlice(req.Env),
