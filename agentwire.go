@@ -346,6 +346,9 @@ func (rt *Runtime) session(ctx context.Context, req StartRequest, resume bool) (
 	if req.Harness == "" {
 		req.Harness = Claude
 	}
+	if req.Permissions.Only && !SupportsOnly(req.Harness) {
+		return nil, fmt.Errorf("%w: %s", ErrOnlyUnsupported, req.Harness)
+	}
 	d, ok := rt.Driver(req.Harness)
 	if !ok {
 		return nil, fmt.Errorf("agentwire: no driver for harness %q", req.Harness)

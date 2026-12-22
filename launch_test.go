@@ -2,6 +2,7 @@ package agentwire
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"runtime"
@@ -535,6 +536,63 @@ func TestModelArgs(t *testing.T) {
 	for _, tc := range cases {
 		if got := ModelArgs(tc.h, tc.model, tc.effort); !slices.Equal(got, tc.want) {
 			t.Errorf("ModelArgs(%s, %q, %q) = %q, want %q", tc.h, tc.model, tc.effort, got, tc.want)
+		}
+	}
+}
+
+func TestClaudeArgsOnly(t *testing.T) {
+	base := []string{"--permission-prompt-tool", "stdio", "--permission-mode", "default"}
+	only := append(slices.Clone(base), "--tools", "", "--strict-mcp-config")
+	cases := []struct {
+		name string
+		req  StartRequest
+		want []string
+	}{
+		{"off", StartRequest{}, base},
+		{"only", StartRequest{Permissions: PermissionPolicy{Only: true}}, only},
+		{"only-asks-in-auto-mode", StartRequest{Permissions: PermissionPolicy{Mode: PermissionAuto, Only: true}}, only},
+		{"only-with-strict-mcp", StartRequest{
+			Permissions: PermissionPolicy{Only: true},
+			MCPServers:  []MCPServer{{Name: "app", URL: "http://127.0.0.1/mcp"}},
+			Raw:         map[string]any{"strict_mcp": true},
+		}, append(slices.Clone(only), "--mcp-config")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := tc.req
+			req.Harness, req.Binary = Claude, launchTestSh
+			l, err := launchTestRuntime(t).prepare(context.Background(), &req, false)
+			if err != nil {
+				t.Fatalf("prepare: %v", err)
+			}
+			defer l.cleanup()
+			args := l.args
+			if len(req.MCPServers) > 0 {
+				args = args[:len(args)-1] // the temp config path
+			}
+			if !slices.Equal(args, tc.want) {
+				t.Fatalf("args = %q, want %q", args, tc.want)
+			}
+		})
+	}
+}
+
+func TestStartOnlyUnsupported(t *testing.T) {
+	only := PermissionPolicy{Only: true}
+	for name, req := range map[string]StartRequest{
+		"codex":        {Harness: Codex, Binary: launchTestSh, Permissions: only},
+		"base-command": {Harness: Claude, BaseCommand: []string{launchTestSh}, Permissions: only},
+	} {
+		if _, err := launchTestRuntime(t).Start(context.Background(), req); !errors.Is(err, ErrOnlyUnsupported) {
+			t.Errorf("%s: err = %v, want ErrOnlyUnsupported", name, err)
+		}
+	}
+}
+
+func TestSupportsOnly(t *testing.T) {
+	for _, h := range Harnesses() {
+		if got, want := SupportsOnly(h), h == Claude || h == Native; got != want {
+			t.Errorf("SupportsOnly(%s) = %v, want %v", h, got, want)
 		}
 	}
 }

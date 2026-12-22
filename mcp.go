@@ -62,7 +62,8 @@ func (rt *Runtime) applyMCPServers(req *StartRequest, l *launch) error {
 		}
 		l.tmp = append(l.tmp, dir)
 		l.args = append(l.args, "--mcp-config", path)
-		if strict, ok := req.RawBool("strict_mcp"); ok && strict {
+		// Only adds the flag itself, also with no server.
+		if strict, ok := req.RawBool("strict_mcp"); ok && strict && !req.Permissions.Only {
 			l.args = append(l.args, "--strict-mcp-config")
 		}
 	case Codex:

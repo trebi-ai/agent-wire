@@ -74,6 +74,31 @@ func TestLiveMCPInjection(t *testing.T) {
 	}
 }
 
+// TestLiveOnly checks that a session with Only and no MCP server has no tool.
+func TestLiveOnly(t *testing.T) {
+	for _, h := range liveTestHarnesses {
+		t.Run(string(h), func(t *testing.T) {
+			if !agentwire.SupportsOnly(h) {
+				t.Skipf("live tier: %s cannot turn off its built-in tools", h)
+			}
+			if !liveEnabled(t, h) {
+				return
+			}
+			rt := liveRuntime(t)
+			liveTestReady(t, rt, h)
+			req := liveTestRequest(h, liveWorkDir(t))
+			req.Permissions = agentwire.PermissionPolicy{Only: true}
+			s := liveTestStart(t, rt, req)
+			o := liveTestTurn(t, h, s, "List the files here.", liveTestTurnTimeout)
+			liveTestAssertTurn(t, h, o)
+			if len(o.tools) > 0 {
+				t.Errorf("live tier: %s: tool calls with Only: %+v", h, o.tools)
+			}
+			liveTestCloseSession(t, h, s, o)
+		})
+	}
+}
+
 // liveTestMCPCalled reports whether a turn mentions the injected server or its
 // echo result.
 func liveTestMCPCalled(o *liveTestObs) bool {

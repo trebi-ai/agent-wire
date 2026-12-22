@@ -67,6 +67,9 @@ func binName(h Harness) string {
 func (rt *Runtime) prepare(ctx context.Context, req *StartRequest, resume bool) (*launch, error) {
 	req.Harness = harnessOrDefault(req.Harness)
 	if len(req.BaseCommand) > 0 {
+		if req.Permissions.Only {
+			return nil, fmt.Errorf("%w: a base command takes no flags", ErrOnlyUnsupported)
+		}
 		argv := req.BaseCommand
 		if strings.TrimSpace(argv[0]) == "" {
 			return nil, fmt.Errorf("agentwire: %s: empty base command", req.Harness)
@@ -293,6 +296,9 @@ func applyPermissionArgs(req *StartRequest, l *launch) {
 		}
 		if req.Permissions.Normalized().Mode != PermissionInherit {
 			l.args = append(l.args, "--permission-mode", claudePermissionMode(req.Permissions))
+		}
+		if req.Permissions.Only {
+			l.args = append(l.args, "--tools", "", "--strict-mcp-config")
 		}
 	}
 }

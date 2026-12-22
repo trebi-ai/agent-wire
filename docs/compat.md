@@ -27,6 +27,7 @@ Protocol surfaces the library depends on:
 | `--input-format stream-json` and `--output-format stream-json` frames, including `system/init`, `assistant`, `user`, `result` | verified in code; both flags present in `--help` (2.1.280, 2026-09-22); the frames still need a live turn |
 | `--session-id <id>` for a new session and `--resume <id>` for a resume | verified in code; both flags present in `--help` (2.1.280, 2026-09-22) |
 | `--permission-prompt-tool stdio`, `--permission-mode default\|acceptEdits\|bypassPermissions` | confirmed 2.1.280 (2026-09-22): all three modes and the hidden `--permission-prompt-tool` are accepted by the CLI; `--help` lists `acceptEdits, auto, bypassPermissions, manual, dontAsk, plan` and omits `default` |
+| `--tools ""` and `--strict-mcp-config` for `PermissionPolicy.Only` | both flags present in `--help` (2.1.355, 2026-12-22); the behaviour needs a live turn (`TestLiveOnly`) |
 | `can_use_tool` control request and the `control_response` reply | verified in code; not run: needs a live turn |
 | `--append-system-prompt` for per-session instructions | verified in code; the flag is present in `--help` (2.1.280, 2026-09-22); the flag together with `--input-format stream-json` needs a live turn |
 | `--mcp-config <file>` adds to the user's servers rather than replacing them | not run: needs a live turn. `--help` (2.1.280) says `--mcp-config` loads servers and that a separate `--strict-mcp-config` "Only use MCP servers from `--mcp-config`, ignoring all other MCP configurations", which implies the additive default |

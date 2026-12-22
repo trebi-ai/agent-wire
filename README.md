@@ -323,7 +323,7 @@ case agentwire.DeliveryHeld:
 | `MCPServers` | Injects MCP servers for this session only. stdio (`Command`, `Args`, `Env`) or HTTP (`URL`, `Headers`). Injection adds to the user's own servers. |
 | `Skills` | Makes extra skill directories visible: natively, through an overlay config dir, or as an index in the instructions. |
 | `Instructions` | Adds per-session system instructions. The rendering is per harness. |
-| `Permissions` | One policy (`ask`, `auto_edit`, `auto`) mapped onto each vendor's own mechanism. Unanswered requests arrive as `EventPermission`. |
+| `Permissions` | One policy (`ask`, `auto_edit`, `auto`) mapped onto each vendor's own mechanism. Unanswered requests arrive as `EventPermission`. `Only` turns off the built-in tools of the harness, so the session has only its MCP tools. Claude and native do this; other harnesses give `ErrOnlyUnsupported` (`SupportsOnly`). |
 | `Home` | Isolates the harness config home. Empty uses the user's own configuration and login. |
 | `Raw` | Per-harness overrides the typed fields do not cover, for example `strict_mcp` (Claude) or `approvalPolicy` and `sandbox` (Codex). |
 

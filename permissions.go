@@ -1,6 +1,16 @@
 package agentwire
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
+
+// ErrOnlyUnsupported is the error of a Start with PermissionPolicy.Only on a
+// harness that cannot keep that rule.
+var ErrOnlyUnsupported = errors.New("agentwire: the harness cannot turn off its built-in tools")
+
+// SupportsOnly reports whether the driver of h maps PermissionPolicy.Only.
+func SupportsOnly(h Harness) bool { return h == Claude || h == Native }
 
 // PermissionMode is the one policy that every harness maps onto its own
 // mechanism.
@@ -30,11 +40,16 @@ type PermissionPolicy struct {
 	// and "auto_edit" mode. Patterns may end in "*", for example
 	// "mcp__sling__*".
 	AllowTools []string
+	// Only turns off the built-in tools of the harness. The session can use
+	// only the tools of its MCP servers: the AllowTools run with no question,
+	// and the others ask. It replaces Mode with "ask". SupportsOnly names the
+	// harnesses that can do this.
+	Only bool
 }
 
 // Normalized returns the policy with a concrete mode.
 func (p PermissionPolicy) Normalized() PermissionPolicy {
-	if p.Mode == "" {
+	if p.Mode == "" || p.Only {
 		p.Mode = PermissionAsk
 	}
 	return p
