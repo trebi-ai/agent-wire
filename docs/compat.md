@@ -102,7 +102,7 @@ Protocol surfaces the library depends on:
 | `GET /event` SSE stream, routed by `sessionID` | verified in code; not run |
 | `OPENCODE_CONFIG_CONTENT` for per-server config | verified in code; confirmed 1.18.29 (2026-09-22): the served config takes the keys from the content and still carries the user's own MCP servers |
 | HTTP basic auth on the server | verified in code; not run |
-| `OPENCODE_CONFIG_DIR` adds to the user config instead of replacing it | confirmed 1.18.29 (2026-09-22): the served config keeps the user's `username`, `model` and MCP servers (`agent-browser`, `pencil`, `sling`, `trebi`) while the spike directory is present |
+| `OPENCODE_CONFIG_DIR` adds to the user config instead of replacing it | confirmed 1.18.29 (2026-09-22): the served config keeps the user's `username`, `model` and MCP servers (`agent-browser`, `pencil`, `sling`, `trebi`) while the spike directory is present. No longer true on 2.6.7: see "Own setup" |
 | `POST /mcp` at run time | confirmed 1.18.29 (2026-09-22): the endpoint adds a server at run time and returns the status map; the body must be `{"name":…,"config":{…}}`. The body in the spike procedure returns 400 `Missing key at ["config"]` |
 | Skills folder name (`skill`) under the config dir | confirmed 1.18.29 (2026-09-22): `GET /skill` lists a skill from `<dir>/skill/<name>/SKILL.md` and from `<dir>/skills/<name>/SKILL.md`. `GET /config` never reports skills |
 | `system`, `model` and `variant` on `prompt_async` | confirmed 1.18.29 (2026-09-22): the served OpenAPI document gives `prompt_async` a body of `parts` plus `system` (string), `model` (`{providerID, modelID}`) and `variant` (string) |
@@ -189,7 +189,7 @@ Protocol surfaces the library depends on:
 | `--session-id <id>` for a new session and `--session <id>` for a resume | verified in code; both flags present in `--help` (0.84.1, 2026-09-22) |
 | `--skill <dir>` for per-session skills | confirmed 0.84.1 (2026-09-22): `--skill <path>` is in `--help` ("Load a skill file or directory (can be used multiple times)"); skill discovery is native, because `--no-skills` disables it |
 | `--append-system-prompt` for per-session instructions | confirmed 0.84.1 (2026-09-22): `--append-system-prompt <text>` is in `--help` (repeatable) |
-| MCP through `<PI_CODING_AGENT_DIR>/mcp.json`, read by `pi-mcp-adapter` | not run: the path and the shape hold (`~/.pi/agent/mcp.json` holds an `mcpServers` object, and `PI_CODING_AGENT_DIR` defaults to `~/.pi/agent`), but `pi list` prints `No packages installed`, so `pi-mcp-adapter` is absent and `pi --help` shows no MCP flag. Confirming that `pi` loads the file needs a live turn |
+| `pi.registerMcpServer(name, config)` in a file of `--extension` for per-session servers | confirmed 1.5.2 (2026-12-24): see "Own setup". pi has built-in MCP support from 0.99.0 |
 
 ## ACP agents (Copilot, Cursor, Gemini)
 
@@ -298,11 +298,11 @@ The table below records the checks for `SkillFolders`, `SkillDedup`, `UserConfig
 | --- | --- | --- | --- | --- | --- |
 | Claude | `<CLAUDE_CONFIG_DIR or ~/.claude>/skills` | none | `.claude/skills` | `synced`, `.trash` in `~/.claude/skills` | not run: fallback table |
 | Codex | `<CODEX_HOME or ~/.codex>/skills` | `~/.agents/skills` | `.agents/skills` | `.system` | not run: fallback table; `skills/list` on 0.155.1 (2026-09-22) reported `~/.agents/skills` |
-| OpenCode | `<XDG_CONFIG_HOME or ~/.config>/opencode/skills` | `~/.claude/skills` | `.opencode/skills`, `.claude/skills` | none | not run on 2.6.1: fallback `skills`; `skill` and `skills` both read on 1.18.29 (2026-09-22) |
+| OpenCode | `<XDG_CONFIG_HOME or ~/.config>/opencode/skills` | `~/.claude/skills`, `~/.agents/skills` | `.opencode/skills`, `.claude/skills`, `.agents/skills` | none | confirmed 2.6.7 (2026-12-24), `GET /api/skill`: also reads the folder `skill` next to `skills` |
 | OpenCode 2 | same as OpenCode | same as OpenCode | same as OpenCode | none | not run: shares the OpenCode config folder |
 | omp | `~/.omp/agent/skills` | `~/.claude/skills`, `~/.agents/skills` | `.omp/skills`, `.claude/skills`, `.agents/skills` | none | not run: fallback table |
-| Grok | `<GROK_HOME or ~/.grok>/skills` | none | none | none | not run: fallback table |
-| pi | `<PI_CODING_AGENT_DIR or ~/.pi/agent>/skills` | none | none | none | not run: fallback table |
+| Grok | `<GROK_HOME or ~/.grok>/skills` | none | none | none | fallback table. `grok inspect` on 1.0.116 (2026-12-24) also lists `~/.agents/skills`, `~/.claude/skills` and `~/.cursor/skills`; the table does not have them |
+| pi | `<PI_CODING_AGENT_DIR or ~/.pi/agent>/skills` | `~/.agents/skills` | `.pi/skills`, `.agents/skills` | none | confirmed 1.5.2 (2026-12-24), RPC `get_commands`: the project folders load only with `--approve` or a saved trust |
 | Cursor | `~/.cursor/skills-cursor` | none | none | the whole folder | not run: fallback table |
 
 `SkillDedup` is false for every harness: the same-name-in-two-folders check did not run.
@@ -333,6 +333,42 @@ The table below records the checks for `UserMemoryFile` and `UserMemoryPath`: th
 | Cursor | none | not run: the home files hold no such file. The user rules live in the app settings (not checked) |
 
 `UserMemoryFile` gives the file for Claude, Codex, Grok, OpenCode, OpenCode 2, pi, and omp, and false for Cursor and the other harnesses. The home files of pi have a `user_memory` entry from v0.28.0: a harness home of pi links `AGENTS.md` to the user file.
+
+## Own setup
+
+The table below records the vendor facts of `StartRequest.OwnSetup` and of the per-session skills and servers. Each check ran on 2026-12-24 with a temporary `HOME`, no login, and no model call. The binaries were codex-cli 0.179.0, OpenCode 2.6.7, pi 1.5.2, omp 19.8.12, Grok 1.0.116, and cursor-agent 2026.09.28. Claude Code did not run.
+
+| Harness | Fact | Check |
+| --- | --- | --- |
+| Codex | `skills/extraRoots/set` with `{"extraRoots":[<dir>]}` adds a folder of links for this process. The skills have the scope `user` | confirmed: `skills/list` before and after the call |
+| Codex | `-c 'skills.config=[{path="<dir>/SKILL.md",enabled=false}]'` turns a skill off. The path of the folder does nothing | confirmed: `skills/list` gives `enabled: false` |
+| Codex | Two links to one real folder are one skill, so a path that is off also turns off the other link | confirmed. The library keeps a skill of the request or of the project on |
+| Codex | It scans `~/.agents/skills` with its subfolders and links, also inside a skill, and skips hidden folders | confirmed: `skills/list` |
+| Codex | With another `CODEX_HOME`, it does not read `~/.codex/skills`. Its bundled skills stay | confirmed: `skills/list` |
+| OpenCode | `OPENCODE_CONFIG_DIR` replaces the global config folder. It reads `opencode.json`, `opencode.jsonc`, `skills` and `AGENTS.md` there | confirmed: `GET /api/skill`, `GET /api/mcp`, and the raw session context |
+| OpenCode | `skills.paths` in `OPENCODE_CONFIG_CONTENT` adds folders. They load last, and the last folder wins on the same name. The name is the folder name | confirmed: `GET /api/skill` and the raw session context |
+| OpenCode | `permission.skill.<name>` = `deny` takes the skill out of the prompt. `GET /api/skill` still lists it | confirmed: `GET /api/experimental/session/<id>/context/raw?includePrompt=true` |
+| OpenCode | A server entry with `enabled: false` in the content turns off a server of a config file | confirmed: `GET /api/mcp` gives `disabled` |
+| OpenCode | An empty `AGENTS.md` in the config folder hides `~/.claude/CLAUDE.md`. The `CLAUDE.md` of the project stays | confirmed: the raw session context |
+| OpenCode | `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT` and `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` also drop the files of the project, and no env turns off `~/.agents/skills` | confirmed. The library does not use them |
+| pi | `--no-skills` with `--skill <dir>` gives only the named skills. The first skill of a name wins | confirmed: RPC `get_commands` |
+| pi | An extension file with `pi.registerMcpServer(name, config)` starts the server. A server of the same name in `mcp.json` wins | confirmed: a marker server started. The order is from the vendor docs |
+| pi | It expands `$NAME` and a first `!` in env and header values. `$$` and `$!` are the literals | confirmed: the marker server printed its env |
+| omp | `omp acp` starts only the servers of the client, and the names in the setting `mcp.acpServers` | confirmed: marker servers in the user file and in the project file did not start |
+| omp | `--config <file>` adds an overlay. `disabledExtensions` with `context-file:user:<file>` and `rule:<name>` takes out the user files. The project files stay | confirmed: `omp render-system` with the same overlay in `PI_CONFIG_FILES` |
+| omp | `--no-skills` with `--skill <dir>` gives only the named skills | confirmed: `available_commands_update` |
+| Grok | With another `GROK_HOME`, it still reads the skills, servers, instructions and rules of `~/.claude` and `~/.cursor`, and `~/.agents/skills` | confirmed: `grok inspect --json` |
+| Grok | `GROK_CLAUDE_MCPS_ENABLED`, `GROK_CLAUDE_AGENTS_ENABLED`, `GROK_CLAUDE_RULES_ENABLED` and the `GROK_CURSOR_` keys turn these off. Nothing but `skills.ignore` in `config.toml` covers `~/.agents/skills` | confirmed: `grok inspect --json`. The overlay in `GROK_CONFIG` drops `skills` and `compat` |
+| Cursor | With another `CURSOR_CONFIG_DIR`, it still loads `~/.cursor/mcp.json` | confirmed: `cursor-agent mcp list`. The skills and rules did not run: they need a login |
+| Claude | A separate `CLAUDE_CONFIG_DIR` holds the skills, servers and instructions of the session | not run: from the home files |
+
+Limits:
+
+- OpenCode: the servers of the config files in `Home` also go off, because that config can be a link to the file of the user.
+- OpenCode matches a server by name. A server of the project goes off when the user has a server of the same name and the request does not name it.
+- Grok drops `.cursor/mcp.json`, `.cursor/rules`, `.claude/rules` and `.claude/CLAUDE.md` of the project with the files of the user. The `AGENTS.md`, `CLAUDE.md` and `.mcp.json` files of the project stay.
+- omp keeps the plugins and the `SYSTEM.md` of the user. A rule of the project goes off when the user has a rule of the same name.
+- The checks of OpenCode ran on 2.x only.
 
 ## Models and mid-turn input
 

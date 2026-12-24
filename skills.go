@@ -44,6 +44,13 @@ func (rt *Runtime) applySkills(ctx context.Context, req *StartRequest, l *launch
 	if err != nil {
 		return "", err
 	}
+	if req.Harness == OMP && req.OwnSetup {
+		// --no-skills also drops the skills of a plugin.
+		for _, s := range loaded {
+			l.args = append(l.args, "--skill", s.Dir)
+		}
+		return "", nil
+	}
 	switch req.Harness {
 	case Claude, OMP, Grok:
 		// Each loads a Claude-layout plugin dir for this session: a manifest

@@ -128,7 +128,7 @@ func (d openCode2Driver) open(ctx context.Context, req StartRequest, l *launch) 
 		body = map[string]any{"location": map[string]any{"directory": dir}}
 		model := req.Model
 		if model == "" {
-			model = openCode2DefaultModel()
+			model = openCode2DefaultModel(req.Home)
 		}
 		if ref := openCode2ModelRef(model, req.Effort); ref != nil {
 			body["model"] = ref
@@ -289,10 +289,9 @@ const openCode2InstructionKey = "agentwire.instructions"
 // model falls back to a provider default that can point at an unusable
 // credential (observed 2026-09-22: an expired Anthropic OAuth token answered
 // every prompt with "OAuth access token is invalid" while the CLI, which
-// resolves this config, ran the same prompt). The file is the operator's
-// global config, not the trebi home: V2 reads the standard directories.
-func openCode2DefaultModel() string {
-	data, err := os.ReadFile(openCode2ConfigPath())
+// resolves this config, ran the same prompt).
+func openCode2DefaultModel(home string) string {
+	data, err := os.ReadFile(openCode2ConfigPath(home))
 	if err != nil {
 		return ""
 	}
@@ -328,9 +327,12 @@ func openCodeConfigModel(raw json.RawMessage) string {
 	return ref.ProviderID + "/" + ref.Model
 }
 
-// openCode2ConfigPath is the global config file V2 reads: $XDG_CONFIG_HOME
-// first, then ~/.config/opencode/opencode.json.
-func openCode2ConfigPath() string {
+// openCode2ConfigPath is the global config file V2 reads: the one in the
+// harness home, else in $XDG_CONFIG_HOME, else in ~/.config.
+func openCode2ConfigPath(harnessHome string) string {
+	if harnessHome != "" {
+		return filepath.Join(harnessHome, "opencode.json")
+	}
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if dir == "" {
 		home, err := os.UserHomeDir()

@@ -101,6 +101,9 @@ func (rt *Runtime) prepare(ctx context.Context, req *StartRequest, resume bool) 
 	if err != nil {
 		return nil, err
 	}
+	if err := rt.applyOwnSetup(req, l); err != nil {
+		return nil, err
+	}
 	if err := l.applyOpenCodeContent(); err != nil {
 		return nil, err
 	}
@@ -328,8 +331,7 @@ func joinInstructions(instructions, skillIndex string) string {
 	return instructions + "\n\n" + skillIndex
 }
 
-// requireHome reports the harness's isolated-home requirement for a feature
-// that has no per-session form.
+// requireHome reports a feature that works only in an isolated home.
 func requireHome(h Harness, req *StartRequest, feature string) error {
 	if req.Home != "" {
 		return nil

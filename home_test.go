@@ -11,7 +11,7 @@ import (
 
 func TestHomeFiles(t *testing.T) {
 	t.Parallel()
-	for _, h := range []Harness{Claude, Codex, Grok, OpenCode, Cursor, Pi} {
+	for _, h := range []Harness{Claude, Codex, Grok, OpenCode, OpenCode2, Cursor, Pi} {
 		files := HomeFiles(h)
 		if len(files) == 0 {
 			t.Fatalf("%s: no home files", h)
@@ -99,8 +99,10 @@ func homeEntry(t *testing.T, h Harness, key string) HomeFile {
 
 func TestSharesUserHome(t *testing.T) {
 	t.Parallel()
-	if !SharesUserHome(Codex) || SharesUserHome(Claude) {
-		t.Fatal("wrong user home facts")
+	for _, h := range Harnesses() {
+		if got, want := SharesUserHome(h), h == OMP; got != want {
+			t.Errorf("SharesUserHome(%s) = %v, want %v", h, got, want)
+		}
 	}
 	if LoginDir(OpenCode) != "data" || LoginDir(Claude) != "" {
 		t.Fatal("wrong login dirs")

@@ -4,6 +4,29 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.31.0] - 2026-12-24
+
+### Added
+
+- `StartRequest.OwnSetup` gives a session no skills, MCP servers or global instructions of the user, except those of the request. The files of the work folder stay. It needs `Home` for each harness except omp.
+- `OwnSetupSupport` tells which of the three parts a harness can hold back. Grok still loads the user skills. Cursor holds nothing back.
+- `HomeFiles(OpenCode2)`: the plugins, the skills, `opencode.json`, `opencode.jsonc` and `AGENTS.md`. The login stays shared through `SharedLoginEnv`.
+- `HomeFiles(Pi)` has `mcp`: the `mcp.json` of the user.
+- `SkillFolders`: pi reads `~/.agents/skills`, `.pi/skills` and `.agents/skills`. OpenCode and OpenCode 2 read `~/.agents/skills` and `.agents/skills`.
+
+### Changed
+
+- The skills of a request go to one session. The library no longer links them into `<Home>/skills`. Codex gets a session folder with `skills/extraRoots/set`, also with no `Home`. When Codex refuses the method, the skill index goes into the instructions. OpenCode gets a folder in the user cache through `skills.paths`; equal skill sets share the folder and the server. Remove the links that an earlier version left in `<Home>/skills`.
+- The MCP servers of pi go to one session, through a file of `--extension`. The library no longer writes `<Home>/mcp.json`, and the servers need no `Home`.
+- The config content of an OpenCode session merges into `OPENCODE_CONFIG_CONTENT` of `StartRequest.Env`. Before, it replaced the value.
+- `OpenCodeConfigContent` takes an `OpenCodeContent`: `Servers`, `SkillPaths`, `Off` and `OffSkills` (breaking).
+- `SharesUserHome` is true only for omp. Codex and OpenCode 2 have a home of their own with a shared login.
+- With `Home`, OpenCode 2 reads its default model from the `opencode.json` of the home.
+
+### Removed
+
+- `SkillOverlay`: Codex, OpenCode and OpenCode 2 report `SkillNative` (breaking).
+
 ## [native/v0.2.10] - 2026-12-22
 
 ### Added

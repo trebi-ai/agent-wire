@@ -36,14 +36,18 @@ var skillFolderTable = map[Harness][]SkillFolder{
 	OpenCode: {
 		{Home: "skills", Shared: true},
 		{User: ".claude/skills", Shared: true},
+		{User: ".agents/skills", Shared: true},
 		{Project: ".opencode/skills", Shared: true},
 		{Project: ".claude/skills", Shared: true},
+		{Project: ".agents/skills", Shared: true},
 	},
 	OpenCode2: {
 		{Home: "skills", Shared: true},
 		{User: ".claude/skills", Shared: true},
+		{User: ".agents/skills", Shared: true},
 		{Project: ".opencode/skills", Shared: true},
 		{Project: ".claude/skills", Shared: true},
+		{Project: ".agents/skills", Shared: true},
 	},
 	OMP: {
 		{Home: "skills"},
@@ -58,6 +62,9 @@ var skillFolderTable = map[Harness][]SkillFolder{
 	},
 	Pi: {
 		{Home: "skills"},
+		{User: ".agents/skills", Shared: true},
+		{Project: ".pi/skills"},
+		{Project: ".agents/skills", Shared: true},
 	},
 	Cursor: {
 		{Home: "skills-cursor", VendorOnly: true},

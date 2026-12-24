@@ -714,7 +714,7 @@ func TestOpenCode2ModelRef(t *testing.T) {
 func TestOpenCode2DefaultModel(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", dir)
-	if got := openCode2DefaultModel(); got != "" {
+	if got := openCode2DefaultModel(""); got != "" {
 		t.Fatalf("missing config = %q, want empty", got)
 	}
 	path := filepath.Join(dir, "opencode", "opencode.json")
@@ -728,23 +728,23 @@ func TestOpenCode2DefaultModel(t *testing.T) {
 		}
 	}
 	write(`{"model": {"providerID": "opencode-go", "model": "deepseek-v4.1-flash"}}`)
-	if got := openCode2DefaultModel(); got != "opencode-go/deepseek-v4.1-flash" {
+	if got := openCode2DefaultModel(""); got != "opencode-go/deepseek-v4.1-flash" {
 		t.Errorf("object model = %q", got)
 	}
 	write(`{"model": "anthropic/claude-sonnet-4"}`)
-	if got := openCode2DefaultModel(); got != "anthropic/claude-sonnet-4" {
+	if got := openCode2DefaultModel(""); got != "anthropic/claude-sonnet-4" {
 		t.Errorf("string model = %q", got)
 	}
 	write(`{"model": {"model": "bare"}}`)
-	if got := openCode2DefaultModel(); got != "bare" {
+	if got := openCode2DefaultModel(""); got != "bare" {
 		t.Errorf("providerless model = %q", got)
 	}
 	write(`{"username": "x"}`)
-	if got := openCode2DefaultModel(); got != "" {
+	if got := openCode2DefaultModel(""); got != "" {
 		t.Errorf("no model key = %q", got)
 	}
 	write(`{`)
-	if got := openCode2DefaultModel(); got != "" {
+	if got := openCode2DefaultModel(""); got != "" {
 		t.Errorf("malformed config = %q", got)
 	}
 }

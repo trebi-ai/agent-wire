@@ -167,6 +167,12 @@ type StartRequest struct {
 	MCPServers   []MCPServer      `json:"mcp_servers,omitempty"`
 	Skills       []Skill          `json:"skills,omitempty"`
 	Instructions string           `json:"instructions,omitempty"`
+	// OwnSetup gives the session no skills, MCP servers or global
+	// instructions of the user, except those of the request. The files of
+	// WorkingDir and its parents stay, and so does what the caller puts in
+	// Home. OwnSetupSupport tells what a harness holds back. Each harness
+	// except omp needs Home.
+	OwnSetup bool `json:"own_setup,omitempty"`
 
 	// Credentials carries the provider credentials for the native harness
 	// only. The library never reads env or secrets to fill it, and the CLI

@@ -36,7 +36,7 @@ type UserMCP struct {
 }
 
 // UserMCPFile gives the file where h keeps the MCP servers of the user.
-// OMP keeps one in <config>/mcp.json. Pi reads none. A harness with no file
+// OMP keeps one in <config>/mcp.json. The mcp.json of pi is not covered. A harness with no file
 // gives false.
 func UserMCPFile(h Harness) (UserMCP, bool) {
 	switch h {

@@ -267,6 +267,8 @@ type OpenCodeContent struct {
 	// Off are servers of the user that stay off. OpenCode needs the full
 	// entry, but the env and the headers stay out.
 	Off []MCPServer
+	// OffSkills are the names of skills that the model does not get.
+	OffSkills []string
 }
 
 // applyOpenCodeContent adds the collected content to the content of the env. It
@@ -298,10 +300,14 @@ func (l *launch) applyOpenCodeContent() error {
 }
 
 // mergeJSON sets the members of src in dst. It merges an object that both
-// hold.
+// hold. OpenCode reads a permission "x" as {"*": "x"}, so a string that meets
+// an object takes that form.
 func mergeJSON(dst, src map[string]any) {
 	for k, v := range src {
 		from, ok := v.(map[string]any)
+		if text, isText := dst[k].(string); ok && isText {
+			dst[k] = map[string]any{"*": text}
+		}
 		to, both := dst[k].(map[string]any)
 		if ok && both {
 			mergeJSON(to, from)
@@ -332,6 +338,13 @@ func OpenCodeConfigContent(o OpenCodeContent) (string, error) {
 	}
 	if len(o.SkillPaths) > 0 {
 		cfg["skills"] = map[string]any{"paths": o.SkillPaths}
+	}
+	if len(o.OffSkills) > 0 {
+		off := map[string]string{}
+		for _, name := range o.OffSkills {
+			off[name] = "deny"
+		}
+		cfg["permission"] = map[string]any{"skill": off}
 	}
 	b, err := json.Marshal(cfg)
 	if err != nil {

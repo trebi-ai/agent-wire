@@ -111,6 +111,14 @@ var homeFiles = map[Harness][]HomeFile{
 		{Key: "config", Kind: HomeRead, User: ".config/opencode/opencode.json", Home: "opencode.own.json", Format: "json", Share: true, OwnEnv: "OPENCODE_CONFIG"},
 		{Key: "user_memory", Kind: HomeRead, User: ".config/opencode/AGENTS.md", Home: "AGENTS.md", Format: "markdown", Share: true},
 	},
+	OpenCode2: {
+		{Key: "plugins", Kind: HomeEach, User: ".config/opencode/plugins", Home: "plugins", Share: true},
+		{Key: "skills", Kind: HomeLink, User: ".config/opencode/skills", Home: "skills", Share: true},
+		// The home config dir replaces the user one.
+		{Key: "config", Kind: HomeLink, User: ".config/opencode/opencode.json", Home: "opencode.json", Format: "json", Share: true},
+		{Key: "config_jsonc", Kind: HomeLink, User: ".config/opencode/opencode.jsonc", Home: "opencode.jsonc", Format: "json", Share: true},
+		{Key: "user_memory", Kind: HomeLink, User: ".config/opencode/AGENTS.md", Home: "AGENTS.md", Format: "markdown", Share: true},
+	},
 	Cursor: {
 		{Key: "mcp", Kind: HomeLink, User: ".cursor/mcp.json", Home: "mcp.json", Format: "json", Share: true},
 		{Key: "rules", Kind: HomeLink, User: ".cursor/rules", Home: "rules", Share: true},
@@ -119,6 +127,7 @@ var homeFiles = map[Harness][]HomeFile{
 	Pi: {
 		{Key: "skills", Kind: HomeLink, User: ".pi/agent/skills", Home: "skills", Share: true},
 		{Key: "prompts", Kind: HomeLink, User: ".pi/agent/prompts", Home: "prompts", Share: true},
+		{Key: "mcp", Kind: HomeLink, User: ".pi/agent/mcp.json", Home: "mcp.json", Format: "json", Share: true},
 		{Key: "user_memory", Kind: HomeLink, User: ".pi/agent/AGENTS.md", Home: "AGENTS.md", Format: "markdown", Share: true},
 		{Key: "themes", Kind: HomeLink, User: ".pi/agent/themes", Home: "themes", Share: true},
 		{Key: "models", Kind: HomeLink, User: ".pi/agent/models.json", Home: "models.json", Format: "json", Share: true},
@@ -177,16 +186,8 @@ func HomeKeysFor(h Harness, f HomeFile, user []byte) []string {
 }
 
 // SharesUserHome reports that a harness runs in the user's own home when it
-// shares the user login. Codex cold-starts its plugin sync in a new home,
-// omp keeps its login in a database, and OpenCode 2 reads only the user
-// config folders.
-func SharesUserHome(h Harness) bool {
-	switch h {
-	case Codex, OMP, OpenCode2:
-		return true
-	}
-	return false
-}
+// shares the user login. omp keeps its login in a database of the home.
+func SharesUserHome(h Harness) bool { return h == OMP }
 
 // LoginDir is the login home inside a harness home, relative to it. Pass
 // it to LoginEnv, AuthStatus, and the credential files. OpenCode keeps its
