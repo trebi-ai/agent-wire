@@ -82,13 +82,16 @@ func (rt *Runtime) applyMCPServers(req *StartRequest, l *launch) error {
 	case OpenCode, OpenCode2:
 		l.openCode.Servers = req.MCPServers
 	case Pi:
-		if err := requireHome(Pi, req, "MCP injection"); err != nil {
+		dir, err := rt.sessionDir(req, "mcp")
+		if err != nil {
 			return err
 		}
-		if err := writeJSONFile(filepath.Join(req.Home, "mcp.json"),
-			map[string]any{"mcpServers": claudeMCPServers(req.MCPServers)}); err != nil {
+		l.tmp = append(l.tmp, dir)
+		path := filepath.Join(dir, "servers.js")
+		if err := writePiExtension(path, req.MCPServers); err != nil {
 			return err
 		}
+		l.args = append(l.args, "--extension", path)
 	case Copilot, Cursor, Gemini, OMP, Grok:
 		// The ACP driver puts the servers in session/new, session/load or
 		// session/resume.
@@ -126,6 +129,46 @@ func claudeMCPServers(servers []MCPServer) map[string]any {
 			}
 			out[s.Name] = entry
 		}
+	}
+	return out
+}
+
+// writePiExtension writes a pi extension that registers the servers. The file
+// has mode 0600, because a server env can hold secrets.
+func writePiExtension(path string, servers []MCPServer) error {
+	entries := claudeMCPServers(servers)
+	for _, e := range entries {
+		for _, key := range []string{"env", "headers"} {
+			if values, ok := e.(map[string]any)[key].(map[string]string); ok {
+				e.(map[string]any)[key] = piLiterals(values)
+			}
+		}
+	}
+	b, err := json.MarshalIndent(entries, "", "  ")
+	if err != nil {
+		return err
+	}
+	text := "const servers = " + string(b) + `;
+export default function (pi) {
+  for (const [name, config] of Object.entries(servers)) pi.registerMcpServer(name, config);
+}
+`
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		return fmt.Errorf("agentwire: write %s: %w", path, err)
+	}
+	return nil
+}
+
+// piLiterals escapes values that pi would expand: $NAME is an env var, and a
+// first ! runs a command.
+func piLiterals(values map[string]string) map[string]string {
+	out := make(map[string]string, len(values))
+	for k, v := range values {
+		v = strings.ReplaceAll(v, "$", "$$")
+		if strings.HasPrefix(v, "!") {
+			v = "$" + v
+		}
+		out[k] = v
 	}
 	return out
 }
@@ -221,6 +264,9 @@ type OpenCodeContent struct {
 	// SkillPaths are folders that hold skills. On the same skill name, the
 	// last folder wins.
 	SkillPaths []string
+	// Off are servers of the user that stay off. OpenCode needs the full
+	// entry, but the env and the headers stay out.
+	Off []MCPServer
 }
 
 // applyOpenCodeContent adds the collected content to the content of the env. It
@@ -268,23 +314,15 @@ func mergeJSON(dst, src map[string]any) {
 // OpenCodeConfigContent renders the value of OPENCODE_CONFIG_CONTENT.
 func OpenCodeConfigContent(o OpenCodeContent) (string, error) {
 	mcp := map[string]any{}
-	for _, s := range o.Servers {
-		if s.Name == "" {
-			continue
-		}
-		switch {
-		case s.URL != "":
-			entry := map[string]any{"type": "remote", "url": s.URL}
-			if len(s.Headers) > 0 {
-				entry["headers"] = s.Headers
-			}
+	for _, s := range o.Off {
+		s.Env, s.Headers = nil, nil
+		if entry := s.openCodeEntry(); entry != nil {
+			entry["enabled"] = false
 			mcp[s.Name] = entry
-		case s.Command != "":
-			command := append([]string{s.Command}, s.Args...)
-			entry := map[string]any{"type": "local", "command": command}
-			if len(s.Env) > 0 {
-				entry["environment"] = s.Env
-			}
+		}
+	}
+	for _, s := range o.Servers {
+		if entry := s.openCodeEntry(); entry != nil {
 			mcp[s.Name] = entry
 		}
 	}
@@ -300,6 +338,26 @@ func OpenCodeConfigContent(o OpenCodeContent) (string, error) {
 		return "", err
 	}
 	return string(b), nil
+}
+
+// openCodeEntry renders the OpenCode form, or nil for a server that is not
+// complete.
+func (s MCPServer) openCodeEntry() map[string]any {
+	var entry map[string]any
+	switch {
+	case s.Name == "":
+	case s.URL != "":
+		entry = map[string]any{"type": "remote", "url": s.URL}
+		if len(s.Headers) > 0 {
+			entry["headers"] = s.Headers
+		}
+	case s.Command != "":
+		entry = map[string]any{"type": "local", "command": append([]string{s.Command}, s.Args...)}
+		if len(s.Env) > 0 {
+			entry["environment"] = s.Env
+		}
+	}
+	return entry
 }
 
 // acpMCPServers renders the ACP session mcpServers parameter. HTTP entries are

@@ -3,7 +3,6 @@ package agentwire
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -267,98 +266,99 @@ func TestCodexMCPEnvConflict(t *testing.T) {
 	}
 }
 
-// TestMCPOpenCodeConfig checks the OPENCODE_CONFIG_CONTENT fragment.
+// TestMCPOpenCodeConfig checks the config content of an OpenCode server.
 func TestMCPOpenCodeConfig(t *testing.T) {
-	ctx := context.Background()
-	rt := injTestRuntime(t)
+	local := map[string]any{"type": "local", "command": []any{"cmd", "a", "b"}, "environment": map[string]any{"K": "V"}}
+	remote := map[string]any{"type": "remote", "url": "https://example.test/mcp", "headers": map[string]any{"Authorization": "token"}}
+	for _, tt := range []struct {
+		name    string
+		content OpenCodeContent
+		want    map[string]any
+	}{
+		{"servers", OpenCodeContent{Servers: []MCPServer{injTestStdioServer(), injTestHTTPServer()}},
+			map[string]any{"mcp": map[string]any{"local": local, "remote": remote}}},
+		{"skill paths", OpenCodeContent{SkillPaths: []string{"/a", "/b"}},
+			map[string]any{"skills": map[string]any{"paths": []any{"/a", "/b"}}}},
+		{"off without env and headers", OpenCodeContent{Off: []MCPServer{injTestStdioServer(), injTestHTTPServer()}},
+			map[string]any{"mcp": map[string]any{
+				"local":  map[string]any{"type": "local", "command": []any{"cmd", "a", "b"}, "enabled": false},
+				"remote": map[string]any{"type": "remote", "url": "https://example.test/mcp", "enabled": false},
+			}}},
+		{"a server wins over off", OpenCodeContent{Servers: []MCPServer{injTestStdioServer()}, Off: []MCPServer{{Name: "local", Command: "x"}}},
+			map[string]any{"mcp": map[string]any{"local": local}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			content, err := OpenCodeConfigContent(tt.content)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal([]byte(content), &got); err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("content %s, %v, want %v", content, err, tt.want)
+			}
+		})
+	}
+
+	// A session keeps the content of the request env.
 	req := StartRequest{
-		Harness:    OpenCode,
-		Binary:     "/bin/sh",
-		MCPServers: []MCPServer{injTestStdioServer(), injTestHTTPServer()},
+		Harness: OpenCode, Binary: "/bin/sh", MCPServers: []MCPServer{injTestStdioServer()},
+		Env: map[string]string{"OPENCODE_CONFIG_CONTENT": `{"theme":"x","mcp":{"mine":{"type":"local","command":["y"]}}}`},
 	}
-	l, err := rt.prepare(ctx, &req, false)
-	if err != nil {
-		t.Fatalf("prepare: %v", err)
-	}
-	defer l.cleanup()
-
-	content, ok := l.env["OPENCODE_CONFIG_CONTENT"]
-	if !ok {
-		t.Fatalf("no OPENCODE_CONFIG_CONTENT in env %v", l.env)
-	}
-	var cfg struct {
-		MCP map[string]map[string]any `json:"mcp"`
-	}
-	if err := json.Unmarshal([]byte(content), &cfg); err != nil {
-		t.Fatalf("decode %q: %v", content, err)
-	}
-	local, ok := cfg.MCP["local"]
-	if !ok {
-		t.Fatalf("no local entry in %q", content)
-	}
-	if local["type"] != "local" {
-		t.Fatalf("local.type = %v, want local", local["type"])
-	}
-	if got, want := local["command"], []any{"cmd", "a", "b"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("local.command = %v, want %v", got, want)
-	}
-	env, _ := local["environment"].(map[string]any)
-	if env["K"] != "V" {
-		t.Fatalf("local.environment = %v, want K=V", local["environment"])
-	}
-	remote, ok := cfg.MCP["remote"]
-	if !ok {
-		t.Fatalf("no remote entry in %q", content)
-	}
-	if remote["type"] != "remote" || remote["url"] != "https://example.test/mcp" {
-		t.Fatalf("remote = %v, want type remote and the url", remote)
-	}
-}
-
-// TestMCPPiHome checks the pi error without Home and the pi mcp.json with it.
-func TestMCPPiHome(t *testing.T) {
-	ctx := context.Background()
-	rt := injTestRuntime(t)
-	req := StartRequest{
-		Harness:    Pi,
-		Binary:     "/bin/sh",
-		MCPServers: []MCPServer{injTestStdioServer()},
-	}
-	if _, err := rt.prepare(ctx, &req, false); !errors.Is(err, ErrUnsupported) {
-		t.Fatalf("pi without Home: err = %v, want ErrUnsupported", err)
-	}
-
-	req.Home = t.TempDir()
-	l, err := rt.prepare(ctx, &req, false)
-	if err != nil {
-		t.Fatalf("pi with Home: prepare: %v", err)
-	}
-	defer l.cleanup()
-
-	path := filepath.Join(req.Home, "mcp.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	var doc struct {
-		MCPServers map[string]map[string]any `json:"mcpServers"`
-	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("decode %s: %v", path, err)
-	}
-	local, ok := doc.MCPServers["local"]
-	if !ok {
-		t.Fatalf("no local server in %s", raw)
-	}
-	if local["command"] != "cmd" {
-		t.Fatalf("local.command = %v, want cmd", local["command"])
-	}
-	info, err := os.Stat(path)
+	l, err := injTestRuntime(t).prepare(context.Background(), &req, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("mcp.json mode = %o, want 600", perm)
+	defer l.cleanup()
+	var got map[string]any
+	want := map[string]any{"theme": "x", "mcp": map[string]any{"mine": map[string]any{"type": "local", "command": []any{"y"}}, "local": local}}
+	if err := json.Unmarshal([]byte(l.env["OPENCODE_CONFIG_CONTENT"]), &got); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("session content %v, %v, want %v", got, err, want)
+	}
+}
+
+// TestMCPPiSession checks that two pi sessions in one home do not see the
+// servers of each other.
+func TestMCPPiSession(t *testing.T) {
+	home := t.TempDir()
+	rt := injTestRuntime(t)
+	start := func(s MCPServer) string {
+		t.Helper()
+		req := StartRequest{Harness: Pi, Binary: "/bin/sh", Home: home, MCPServers: []MCPServer{s}}
+		l, err := rt.prepare(context.Background(), &req, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path, ok := injTestArgValue(l.args, "--extension")
+		if !ok {
+			t.Fatalf("no --extension in %q", l.args)
+		}
+		t.Cleanup(func() {
+			l.cleanup()
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Errorf("%s stays after the session: %v", path, err)
+			}
+		})
+		if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s: %v, %v, want mode 0600", path, fi, err)
+		}
+		text, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text)
+	}
+	secret := injTestStdioServer()
+	secret.Env = map[string]string{"K": "!a$b"}
+	first, second := start(secret), start(injTestHTTPServer())
+	if !strings.Contains(first, `"local"`) || strings.Contains(first, `"remote"`) || !strings.Contains(second, `"remote"`) || strings.Contains(second, `"local"`) {
+		t.Errorf("first session:\n%s\nsecond session:\n%s", first, second)
+	}
+	// pi expands $NAME and a first !, so the file escapes both.
+	if !strings.Contains(first, `"K": "$!a$$b"`) {
+		t.Errorf("the env value is not a literal:\n%s", first)
+	}
+	if left, err := os.ReadDir(home); err != nil || len(left) != 0 {
+		t.Errorf("the home has %v, %v, want nothing", left, err)
 	}
 }
 
