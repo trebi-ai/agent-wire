@@ -336,7 +336,7 @@ The table below records the checks for `UserMemoryFile` and `UserMemoryPath`: th
 
 ## Own setup
 
-The table below records the vendor facts of `StartRequest.OwnSetup` and of the per-session skills and servers. Each check ran on 2026-12-24 with a temporary `HOME`, no login, and no model call. The binaries were codex-cli 0.179.0, OpenCode 2.6.7, pi 1.5.2, omp 19.8.12, Grok 1.0.116, and cursor-agent 2026.09.28. Claude Code did not run.
+The table below records the vendor facts of `StartRequest.OwnSetup` and of the per-session skills and servers. Each check ran on 2026-12-24 with a temporary `HOME`, no login, and no model call. The binaries were codex-cli 0.179.0, OpenCode 2.6.7, pi 1.5.2, omp 19.8.12, Grok 1.0.116, and cursor-agent 2026.09.28 and Claude Code 2.1.358.
 
 | Harness | Fact | Check |
 | --- | --- | --- |
@@ -360,7 +360,7 @@ The table below records the vendor facts of `StartRequest.OwnSetup` and of the p
 | Grok | With another `GROK_HOME`, it still reads the skills, servers, instructions and rules of `~/.claude` and `~/.cursor`, and `~/.agents/skills` | confirmed: `grok inspect --json` |
 | Grok | `GROK_CLAUDE_MCPS_ENABLED`, `GROK_CLAUDE_AGENTS_ENABLED`, `GROK_CLAUDE_RULES_ENABLED` and the `GROK_CURSOR_` keys turn these off. Nothing but `skills.ignore` in `config.toml` covers `~/.agents/skills` | confirmed: `grok inspect --json`. The overlay in `GROK_CONFIG` drops `skills` and `compat` |
 | Cursor | With another `CURSOR_CONFIG_DIR`, it still loads `~/.cursor/mcp.json` | confirmed: `cursor-agent mcp list`. The skills and rules did not run: they need a login |
-| Claude | A separate `CLAUDE_CONFIG_DIR` holds the skills, servers and instructions of the session | not run: from the home files |
+| Claude | With another `CLAUDE_CONFIG_DIR`, it does not load `CLAUDE.md`, `rules` and `skills` of `$HOME/.claude`, also when the project is below `$HOME`. The `CLAUDE.md` files of the project and its parents stay. With another `HOME`, a `.claude/CLAUDE.md` in a parent folder loads | confirmed 2.1.358: marker files and a local server that recorded the request |
 
 Limits:
 
