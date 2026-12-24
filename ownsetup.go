@@ -121,7 +121,7 @@ func (l *launch) openCodeOwnSetup(req *StartRequest) error {
 		if err != nil {
 			continue // no such file
 		}
-		servers, err := UserMCPServers(facts, plainJSON(data))
+		servers, err := UserMCPServers(facts, PlainJSON(data))
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
@@ -269,9 +269,9 @@ func realPath(path string) string {
 	return path
 }
 
-// plainJSON removes the comments and the trailing commas that OpenCode
+// PlainJSON removes the comments and the trailing commas that OpenCode
 // accepts in its config.
-func plainJSON(b []byte) []byte {
+func PlainJSON(b []byte) []byte {
 	out := make([]byte, 0, len(b))
 	for i := 0; i < len(b); {
 		rest := string(b[i:min(i+2, len(b))])

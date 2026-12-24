@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 )
 
 // MCPApp names a desktop app that has a user MCP file but is not a harness
@@ -132,7 +134,10 @@ func UserMCPPath(f UserMCP, userHome, goos string, getenv func(string) string) s
 	return ""
 }
 
-// UserMCPServers reads the servers of the file content, in file order.
+// UserMCPServers reads the servers of the file content, in file order. An
+// entry that is not an object gives a server with only a name. A JSON file with
+// comments is an error, because SetUserMCP cannot change it. Use PlainJSON to
+// read one.
 func UserMCPServers(f UserMCP, data []byte) ([]MCPServer, error) {
 	if f.Format == "" || f.Key == "" {
 		return nil, fmt.Errorf("%w: empty MCP file facts", ErrUnsupported)
@@ -178,17 +183,18 @@ func userMCPServersJSON(f UserMCP, data []byte) ([]MCPServer, error) {
 	}
 	out := make([]MCPServer, 0, len(servers))
 	for _, m := range servers {
-		var entry map[string]any
-		if err := json.Unmarshal(raw[m.ValStart:m.ValEnd], &entry); err != nil {
+		var value any
+		if err := json.Unmarshal(raw[m.ValStart:m.ValEnd], &value); err != nil {
 			return nil, fmt.Errorf("agentwire: json MCP file: server %s: %w", m.Key, err)
 		}
+		entry, _ := value.(map[string]any)
 		out = append(out, mcpServerFromEntry(f.Shape, m.Key, entry))
 	}
 	return out, nil
 }
 
 func mcpServerFromEntry(shape MCPShape, name string, entry map[string]any) MCPServer {
-	s := MCPServer{Name: name}
+	s := MCPServer{Name: name, Disabled: entry["enabled"] == false || entry["disabled"] == true}
 	if shape == MCPShapeOpenCode {
 		if str(entry["type"]) == "remote" || str(entry["url"]) != "" {
 			s.URL = str(entry["url"])
@@ -215,85 +221,44 @@ func mcpServerFromEntry(shape MCPShape, name string, entry map[string]any) MCPSe
 }
 
 func userMCPServersTOML(f UserMCP, data []byte) ([]MCPServer, error) {
-	if len(bytes.TrimSpace(data)) == 0 {
-		return nil, nil
+	var file map[string]any
+	md, err := toml.Decode(string(data), &file)
+	if err != nil {
+		return nil, fmt.Errorf("agentwire: toml MCP file: %w", err)
 	}
-	vals := tomlValues(string(data))
-	var order []string
+	entries, _ := file[f.Key].(map[string]any)
+	var out []MCPServer
 	seen := map[string]bool{}
-	for line := range strings.SplitSeq(string(data), "\n") {
-		h, ok := tomlHeader(strings.TrimSpace(line))
-		if !ok || !strings.HasPrefix(h, f.Key+".") {
+	for _, key := range md.Keys() {
+		if len(key) < 2 || key[0] != f.Key || seen[key[1]] {
 			continue
 		}
-		rest := strings.TrimPrefix(h, f.Key+".")
-		name, _, _ := strings.Cut(rest, ".")
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		order = append(order, name)
-	}
-	out := make([]MCPServer, 0, len(order))
-	for _, name := range order {
-		s := MCPServer{Name: name}
-		prefix := f.Key + "." + name
-		parse := func(key string) (string, error) {
-			raw, ok := vals[prefix+"."+key]
-			if !ok {
-				return "", nil
-			}
-			return parseTOMLString(raw)
-		}
-		cmd, err := parse("command")
-		if err != nil {
-			return nil, fmt.Errorf("agentwire: toml MCP file: %s.command: %w", name, err)
-		}
-		u, err := parse("url")
-		if err != nil {
-			return nil, fmt.Errorf("agentwire: toml MCP file: %s.url: %w", name, err)
-		}
-		s.Command, s.URL = cmd, u
-		if raw, ok := vals[prefix+".args"]; ok {
-			if s.Args, err = parseTOMLStringList(raw); err != nil {
-				return nil, fmt.Errorf("agentwire: toml MCP file: %s.args: %w", name, err)
-			}
-		}
-		if raw, ok := vals[prefix+".env"]; ok {
-			if s.Env, err = parseTOMLStringTable(raw); err != nil {
-				return nil, fmt.Errorf("agentwire: toml MCP file: %s.env: %w", name, err)
-			}
-		}
-		if raw, ok := vals[prefix+".http_headers"]; ok {
-			if s.Headers, err = parseTOMLStringTable(raw); err != nil {
-				return nil, fmt.Errorf("agentwire: toml MCP file: %s.http_headers: %w", name, err)
-			}
-		}
-		for k, raw := range vals {
-			if envKey, ok := strings.CutPrefix(k, prefix+".env."); ok {
-				v, err := parseTOMLString(raw)
-				if err != nil {
-					return nil, fmt.Errorf("agentwire: toml MCP file: %s.env.%s: %w", name, envKey, err)
-				}
-				if s.Env == nil {
-					s.Env = map[string]string{}
-				}
-				s.Env[envKey] = v
-			}
-			if hk, ok := strings.CutPrefix(k, prefix+".http_headers."); ok {
-				v, err := parseTOMLString(raw)
-				if err != nil {
-					return nil, fmt.Errorf("agentwire: toml MCP file: %s.http_headers.%s: %w", name, hk, err)
-				}
-				if s.Headers == nil {
-					s.Headers = map[string]string{}
-				}
-				s.Headers[hk] = v
-			}
-		}
-		out = append(out, s)
+		seen[key[1]] = true
+		entry, _ := entries[key[1]].(map[string]any)
+		out = append(out, codexServerFromEntry(key[1], entry))
 	}
 	return out, nil
+}
+
+// codexServerFromEntry gives a header that Codex reads from an environment
+// variable as "${NAME}".
+func codexServerFromEntry(name string, entry map[string]any) MCPServer {
+	s := MCPServer{
+		Name: name, Command: str(entry["command"]), Args: stringSliceAny(entry["args"]), Env: stringMapAny(entry["env"]),
+		URL: str(entry["url"]), Headers: stringMapAny(entry["http_headers"]), Disabled: entry["enabled"] == false,
+	}
+	fromEnv := stringMapAny(entry["env_http_headers"])
+	token := str(entry["bearer_token_env_var"])
+	if s.Headers == nil && (len(fromEnv) > 0 || token != "") {
+		s.Headers = map[string]string{}
+	}
+	for header, env := range fromEnv {
+		s.Headers[header] = "${" + env + "}"
+	}
+	if token != "" {
+		s.Headers["Authorization"] = "Bearer ${" + token + "}"
+	}
+	return s
 }
 
 func stringMapAny(v any) map[string]string {
@@ -578,104 +543,6 @@ func parseTOMLString(raw string) (string, error) {
 		return raw[1 : len(raw)-1], nil
 	}
 	return raw, nil
-}
-
-func parseTOMLStringList(raw string) ([]string, error) {
-	raw = strings.TrimSpace(raw)
-	if !strings.HasPrefix(raw, "[") || !strings.HasSuffix(raw, "]") {
-		return nil, fmt.Errorf("bad TOML array")
-	}
-	body := strings.TrimSpace(raw[1 : len(raw)-1])
-	if body == "" {
-		return nil, nil
-	}
-	parts, err := splitTOMLTop(body, ',')
-	if err != nil {
-		return nil, err
-	}
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		s, err := parseTOMLString(p)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, nil
-}
-
-func parseTOMLStringTable(raw string) (map[string]string, error) {
-	raw = strings.TrimSpace(raw)
-	if !strings.HasPrefix(raw, "{") || !strings.HasSuffix(raw, "}") {
-		return nil, fmt.Errorf("bad TOML inline table")
-	}
-	body := strings.TrimSpace(raw[1 : len(raw)-1])
-	if body == "" {
-		return nil, nil
-	}
-	parts, err := splitTOMLTop(body, ',')
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]string, len(parts))
-	for _, p := range parts {
-		k, v, ok := strings.Cut(p, "=")
-		if !ok {
-			return nil, fmt.Errorf("bad TOML table entry %q", strings.TrimSpace(p))
-		}
-		key, err := parseTOMLString(strings.TrimSpace(k))
-		if err != nil {
-			return nil, err
-		}
-		val, err := parseTOMLString(strings.TrimSpace(v))
-		if err != nil {
-			return nil, err
-		}
-		out[key] = val
-	}
-	return out, nil
-}
-
-func splitTOMLTop(s string, sep byte) ([]string, error) {
-	var parts []string
-	start, depth := 0, 0
-	var quote byte
-	escaped := false
-	for i := range len(s) {
-		c := s[i]
-		if quote != 0 {
-			if escaped {
-				escaped = false
-				continue
-			}
-			if c == '\\' && quote == '"' {
-				escaped = true
-				continue
-			}
-			if c == quote {
-				quote = 0
-			}
-			continue
-		}
-		switch c {
-		case '"', '\'':
-			quote = c
-		case '[', '{':
-			depth++
-		case ']', '}':
-			depth--
-		case sep:
-			if depth == 0 {
-				parts = append(parts, strings.TrimSpace(s[start:i]))
-				start = i + 1
-			}
-		}
-	}
-	if quote != 0 || depth != 0 {
-		return nil, fmt.Errorf("unterminated TOML value")
-	}
-	parts = append(parts, strings.TrimSpace(s[start:]))
-	return parts, nil
 }
 
 type jsonMember struct {

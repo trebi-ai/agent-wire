@@ -164,34 +164,81 @@ func TestUserMCPServersJSON(t *testing.T) {
 	}
 }
 
-func TestUserMCPServersTOML(t *testing.T) {
+func TestUserMCPServersForms(t *testing.T) {
 	t.Parallel()
-	f, _ := UserMCPFile(Codex)
-	in := `model = "a"
-
-[mcp_servers.a]
-command = "/bin/a"
-args = ["serve", "mcp"]
+	codex, _ := UserMCPFile(Codex)
+	opencode, _ := UserMCPFile(OpenCode)
+	claude, _ := UserMCPFile(Claude)
+	for _, tc := range []struct {
+		name string
+		file UserMCP
+		in   string
+		want []MCPServer
+	}{
+		{"codex tables in file order", codex, `model = "a"
 
 [mcp_servers.b]
-url = "https://b.example/mcp"
-http_headers = {Authorization = "Bearer b"}
+command = "/bin/b"
+args = ["serve", "mcp"]
 
-[mcp_servers.b.env]
+[mcp_servers.a]
+url = "https://a.example/mcp"
+http_headers = {Authorization = "Bearer a"}
+
+[mcp_servers.a.env]
 A = "1"
-`
-	got, err := UserMCPServers(f, []byte(in))
-	if err != nil {
-		t.Fatal(err)
+`, []MCPServer{
+			{Name: "b", Command: "/bin/b", Args: []string{"serve", "mcp"}},
+			{Name: "a", URL: "https://a.example/mcp", Headers: map[string]string{"Authorization": "Bearer a"}, Env: map[string]string{"A": "1"}},
+		}},
+		{"codex comments, long lists and quoted names", codex, `[mcp_servers."x.y"] # mine
+command = "npx" # the runner
+args = [
+  "-y",
+  "pkg#1", # the package
+]
+`, []MCPServer{{Name: "x.y", Command: "npx", Args: []string{"-y", "pkg#1"}}}},
+		{"codex headers from the environment", codex, `[mcp_servers.a]
+url = "https://a"
+bearer_token_env_var = "TOKEN"
+env_http_headers = { X-Org = "ORG" }
+`, []MCPServer{{Name: "a", URL: "https://a", Headers: map[string]string{"Authorization": "Bearer ${TOKEN}", "X-Org": "${ORG}"}}}},
+		{"codex disabled, and one bad entry", codex, `mcp_servers.bad = 1
+[mcp_servers.off]
+command = "a"
+enabled = false
+`, []MCPServer{{Name: "bad"}, {Name: "off", Command: "a", Disabled: true}}},
+		{"opencode disabled", opencode, `{"mcp": {"a": {"type": "local", "command": ["a", "b"], "enabled": false}}}`,
+			[]MCPServer{{Name: "a", Command: "a", Args: []string{"b"}, Disabled: true}}},
+		{"claude disabled, and one bad entry", claude, `{"mcpServers": {"bad": "x", "off": {"command": "a", "disabled": true}}}`,
+			[]MCPServer{{Name: "bad"}, {Name: "off", Command: "a", Disabled: true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := UserMCPServers(tc.file, []byte(tc.in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("servers = %+v\nwant %+v", got, tc.want)
+			}
+		})
 	}
-	if len(got) != 2 || got[0].Name != "a" || got[1].Name != "b" {
-		t.Fatalf("servers = %+v", got)
+}
+
+func TestPlainJSON(t *testing.T) {
+	t.Parallel()
+	f, _ := UserMCPFile(OpenCode)
+	in := []byte(`{
+  // servers
+  "mcp": {"a": {"type": "remote", "url": "https://a/*b",},}, /* end */
+}`)
+	if _, err := UserMCPServers(f, in); err == nil {
+		t.Fatal("a file with comments gives no error")
 	}
-	if got[0].Command != "/bin/a" || !reflect.DeepEqual(got[0].Args, []string{"serve", "mcp"}) {
-		t.Fatalf("a = %+v", got[0])
-	}
-	if got[1].URL != "https://b.example/mcp" || got[1].Headers["Authorization"] != "Bearer b" || got[1].Env["A"] != "1" {
-		t.Fatalf("b = %+v", got[1])
+	got, err := UserMCPServers(f, PlainJSON(in))
+	if err != nil || len(got) != 1 || got[0].URL != "https://a/*b" {
+		t.Fatalf("servers = %+v, %v", got, err)
 	}
 }
 

@@ -19,6 +19,9 @@ type MCPServer struct {
 	Env     map[string]string
 	URL     string
 	Headers map[string]string
+	// Disabled is true for a server that the user turned off in a file that
+	// UserMCPServers reads. A session start does not read it.
+	Disabled bool `json:",omitempty"`
 }
 
 // mcpNames gives the name of each server that has one.

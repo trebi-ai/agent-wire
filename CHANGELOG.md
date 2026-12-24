@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.31.1] - 2026-12-24
+
+### Added
+
+- `MCPServer.Disabled`: `UserMCPServers` sets it for `enabled = false`, `"enabled": false` and `"disabled": true`.
+- `UserMCPServers` gives the Codex keys `bearer_token_env_var` and `env_http_headers` as headers with `${NAME}`.
+- `PlainJSON` removes the comments and the trailing commas of a JSONC file, so that `UserMCPServers` can read it.
+
+### Fixed
+
+- `UserMCPServers` reads TOML with a full parser: lists on more than one line, comments after a value and quoted names.
+- One entry that is not an object no longer hides the other servers. It gives a server with only a name.
+
 ## [v0.31.0] - 2026-12-24
 
 ### Added
