@@ -417,6 +417,10 @@ func TestMCPACPServers(t *testing.T) {
 		{"http allowed", []MCPServer{http}, true, []map[string]any{httpWant}},
 		{"http refused", []MCPServer{http}, false, nil},
 		{"http refused keeps stdio", []MCPServer{http, stdio}, false, []map[string]any{stdioWant}},
+		{"empty lists stay", []MCPServer{{Name: "a", Command: "a"}, {Name: "b", URL: "https://b.test"}}, true, []map[string]any{
+			{"name": "a", "command": "a", "args": []string{}, "env": []map[string]any{}},
+			{"name": "b", "type": "http", "url": "https://b.test", "headers": []map[string]any{}},
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

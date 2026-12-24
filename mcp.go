@@ -377,7 +377,8 @@ func (s MCPServer) openCodeEntry() map[string]any {
 }
 
 // acpMCPServers renders the ACP session mcpServers parameter. HTTP entries are
-// only sent when the agent advertised mcpCapabilities.http.
+// only sent when the agent advertised mcpCapabilities.http. ACP requires args,
+// env and headers, also when they are empty.
 func acpMCPServers(servers []MCPServer, httpOK bool) []map[string]any {
 	out := make([]map[string]any, 0, len(servers))
 	for _, s := range servers {
@@ -388,32 +389,21 @@ func acpMCPServers(servers []MCPServer, httpOK bool) []map[string]any {
 			if !httpOK {
 				continue
 			}
-			entry := map[string]any{"name": s.Name, "type": "http", "url": s.URL}
-			if len(s.Headers) > 0 {
-				headers := make([]map[string]any, 0, len(s.Headers))
-				for _, k := range sortedKeys(s.Headers) {
-					headers = append(headers, map[string]any{"name": k, "value": s.Headers[k]})
-				}
-				entry["headers"] = headers
-			}
-			out = append(out, entry)
+			out = append(out, map[string]any{"name": s.Name, "type": "http", "url": s.URL, "headers": acpPairs(s.Headers)})
 			continue
 		}
 		if s.Command == "" {
 			continue
 		}
-		entry := map[string]any{"name": s.Name, "command": s.Command}
-		if len(s.Args) > 0 {
-			entry["args"] = s.Args
-		}
-		if len(s.Env) > 0 {
-			env := make([]map[string]any, 0, len(s.Env))
-			for _, k := range sortedKeys(s.Env) {
-				env = append(env, map[string]any{"name": k, "value": s.Env[k]})
-			}
-			entry["env"] = env
-		}
-		out = append(out, entry)
+		out = append(out, map[string]any{"name": s.Name, "command": s.Command, "args": append([]string{}, s.Args...), "env": acpPairs(s.Env)})
+	}
+	return out
+}
+
+func acpPairs(values map[string]string) []map[string]any {
+	out := make([]map[string]any, 0, len(values))
+	for _, k := range sortedKeys(values) {
+		out = append(out, map[string]any{"name": k, "value": values[k]})
 	}
 	return out
 }
