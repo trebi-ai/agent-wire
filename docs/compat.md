@@ -102,7 +102,7 @@ Protocol surfaces the library depends on:
 | `GET /event` SSE stream, routed by `sessionID` | verified in code; not run |
 | `OPENCODE_CONFIG_CONTENT` for per-server config | verified in code; confirmed 1.18.29 (2026-09-22): the served config takes the keys from the content and still carries the user's own MCP servers |
 | HTTP basic auth on the server | verified in code; not run |
-| `OPENCODE_CONFIG_DIR` adds to the user config instead of replacing it | confirmed 1.18.29 (2026-09-22): the served config keeps the user's `username`, `model` and MCP servers (`agent-browser`, `pencil`, `sling`, `trebi`) while the spike directory is present. No longer true on 2.6.7: see "Own setup" |
+| `OPENCODE_CONFIG_DIR` adds to the user config instead of replacing it | confirmed 1.18.29 (2026-09-22): the served config keeps the user's `username`, `model` and MCP servers while the spike directory is present. No longer true on 2.6.7: see "Own setup" |
 | `POST /mcp` at run time | confirmed 1.18.29 (2026-09-22): the endpoint adds a server at run time and returns the status map; the body must be `{"name":…,"config":{…}}`. The body in the spike procedure returns 400 `Missing key at ["config"]` |
 | Skills folder name (`skill`) under the config dir | confirmed 1.18.29 (2026-09-22): `GET /skill` lists a skill from `<dir>/skill/<name>/SKILL.md` and from `<dir>/skills/<name>/SKILL.md`. `GET /config` never reports skills |
 | `system`, `model` and `variant` on `prompt_async` | confirmed 1.18.29 (2026-09-22): the served OpenAPI document gives `prompt_async` a body of `parts` plus `system` (string), `model` (`{providerID, modelID}`) and `variant` (string) |
