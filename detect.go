@@ -109,9 +109,9 @@ func featuresFor(h Harness) Features {
 	case Claude:
 		return Features{MCPInject: MCPFlags, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, Permissions: true, Models: true, SetModel: true, Steer: true, Limits: true, SessionLimits: true, Account: true, SessionAccount: true}
 	case Codex:
-		return Features{MCPInject: MCPFlags, SkillsInject: SkillOverlay, Instructions: true, Attachments: true, Resume: true, Permissions: true, Models: true, SetModel: true, Steer: true, Limits: true, SessionLimits: true, Account: true, SessionAccount: true}
+		return Features{MCPInject: MCPFlags, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, Permissions: true, Models: true, SetModel: true, Steer: true, Limits: true, SessionLimits: true, Account: true, SessionAccount: true}
 	case OpenCode, OpenCode2:
-		return Features{MCPInject: MCPFlags, SkillsInject: SkillOverlay, Instructions: true, Attachments: true, Resume: true, Permissions: true, Models: true, SetModel: true}
+		return Features{MCPInject: MCPFlags, SkillsInject: SkillNative, Instructions: true, Attachments: true, Resume: true, Permissions: true, Models: true, SetModel: true}
 	case Pi:
 		// The session implements Steerer, but no live turn has proved it yet.
 		return Features{MCPInject: MCPFlags, SkillsInject: SkillNative, Instructions: true, Resume: true, Permissions: true, Models: true, SetModel: true}

@@ -361,6 +361,8 @@ type codexProtocol struct {
 	sandbox          string
 	resumeID         string
 	instructions     string
+	skillRoot        string
+	skillIndex       string
 
 	// sendEffort reports that this pin accepts effort on turn/start. It is
 	// cleared when the server rejects the field.
@@ -411,6 +413,8 @@ func newCodexProtocol(rt *Runtime, req StartRequest, l *launch) *codexProtocol {
 		sandbox:          sandbox,
 		resumeID:         req.SessionID,
 		instructions:     l.instructions,
+		skillRoot:        l.skillRoot,
+		skillIndex:       l.skillIndex,
 		sendEffort:       req.Effort != "",
 		approvals:        map[string]string{},
 	}
@@ -436,7 +440,8 @@ func (p *codexProtocol) Cleanup() {
 	}
 }
 
-// Handshake runs initialize, initialized, then thread/start or thread/resume.
+// Handshake runs initialize, initialized, the skill root when there is one,
+// then thread/start or thread/resume.
 func (p *codexProtocol) Handshake(ctx context.Context, _ *wire.Writer) ([]Event, error) {
 	clientName := p.rt.clientName()
 	_, err := p.client.Call(ctx, "initialize", map[string]any{
@@ -449,6 +454,16 @@ func (p *codexProtocol) Handshake(ctx context.Context, _ *wire.Writer) ([]Event,
 	}
 	if err := p.client.Notify("initialized", map[string]any{}); err != nil {
 		return nil, err
+	}
+	if p.skillRoot != "" {
+		_, err := p.client.Call(ctx, "skills/extraRoots/set", map[string]any{"extraRoots": []string{p.skillRoot}}, p.handshakeTimeout)
+		var refused *jsonrpc.Error
+		switch {
+		case errors.As(err, &refused):
+			p.instructions = joinInstructions(p.instructions, p.skillIndex)
+		case err != nil:
+			return nil, err
+		}
 	}
 	params := map[string]any{
 		"cwd": p.cwd, "approvalPolicy": p.approvalPolicy, "sandbox": p.sandbox,

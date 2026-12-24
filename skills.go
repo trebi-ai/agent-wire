@@ -2,9 +2,12 @@ package agentwire
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -25,9 +28,6 @@ const (
 	// SkillNative means the harness loads the skills itself, from a directory
 	// the library generates or points at.
 	SkillNative SkillSupport = "native"
-	// SkillOverlay means the library links the skills into a per-session
-	// config directory the harness already reads.
-	SkillOverlay SkillSupport = "overlay"
 	// SkillInstructions means the skills are described in the session
 	// instructions and the agent reads them from disk.
 	SkillInstructions SkillSupport = "instructions"
@@ -59,22 +59,24 @@ func (rt *Runtime) applySkills(ctx context.Context, req *StartRequest, l *launch
 		l.args = append(l.args, "--plugin-dir", dir)
 		return "", nil
 	case Codex:
-		if req.Home == "" {
-			// The consumer chose the user's own CODEX_HOME, so the library
-			// must not graft a skills directory into it.
-			return skillIndex(req.Harness, loaded), nil
-		}
-		if err := linkSkills(filepath.Join(req.Home, "skills"), loaded); err != nil {
+		dir, err := rt.sessionDir(req, "skills")
+		if err != nil {
 			return "", err
 		}
+		l.tmp = append(l.tmp, dir)
+		if err := linkSkills(dir, loaded); err != nil {
+			return "", err
+		}
+		// The handshake sends the root. Its server can refuse the method, so
+		// the driver also gets the index.
+		l.skillRoot, l.skillIndex = dir, skillIndex(req.Harness, loaded)
 		return "", nil
 	case OpenCode, OpenCode2:
-		if req.Home == "" {
-			return skillIndex(req.Harness, loaded), nil
-		}
-		if err := linkSkills(filepath.Join(req.Home, "skills"), loaded); err != nil {
+		dir, err := skillSetDir(loaded)
+		if err != nil {
 			return "", err
 		}
+		l.openCode.SkillPaths = append(l.openCode.SkillPaths, dir)
 		return "", nil
 	case Pi:
 		if rt.supportsFlag(ctx, l.bin, "--skill") {
@@ -83,13 +85,6 @@ func (rt *Runtime) applySkills(ctx context.Context, req *StartRequest, l *launch
 			}
 			return "", nil
 		}
-		if req.Home == "" {
-			return skillIndex(req.Harness, loaded), nil
-		}
-		if err := linkSkills(filepath.Join(req.Home, "skills"), loaded); err != nil {
-			return "", err
-		}
-		return "", nil
 	}
 	return skillIndex(req.Harness, loaded), nil
 }
@@ -177,19 +172,59 @@ func writeClaudePlugin(dir string, skills []loadedSkill) error {
 	return linkSkills(filepath.Join(dir, "skills"), skills)
 }
 
-// linkSkills points name → skill directory inside a directory the harness
-// reads. An existing entry is replaced, so a repeated session is idempotent.
+// skillSetDir gives a folder that links each skill by its name. Equal sets
+// share one folder in the user cache: OpenCode has the path in the config of
+// its shared server, so a new path would start a new server. A folder is
+// complete before it gets its name, and it never changes after that.
+func skillSetDir(skills []loadedSkill) (string, error) {
+	pairs := make([]string, 0, len(skills))
+	for _, s := range skills {
+		pairs = append(pairs, s.Name+"\x00"+s.Dir)
+	}
+	slices.Sort(pairs)
+	sum := sha256.Sum256([]byte(strings.Join(pairs, "\x00\x00")))
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("agentwire: skill set dir: %w", err)
+	}
+	root := filepath.Join(cache, "agent-wire", "skill-sets")
+	dir := filepath.Join(root, hex.EncodeToString(sum[:]))
+	if _, err := os.Stat(dir); err == nil {
+		return dir, nil
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", fmt.Errorf("agentwire: skill set dir: %w", err)
+	}
+	tmp, err := os.MkdirTemp(root, ".new-")
+	if err != nil {
+		return "", fmt.Errorf("agentwire: skill set dir: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(tmp) }() // gone after the rename
+	if err := linkSkills(tmp, skills); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmp, dir); err != nil {
+		// Another session made the same set first.
+		if _, statErr := os.Stat(dir); statErr != nil {
+			return "", fmt.Errorf("agentwire: skill set dir: %w", err)
+		}
+	}
+	return dir, nil
+}
+
+// linkSkills links each skill directory by name in root, a new folder. The
+// last skill of a name wins.
 func linkSkills(root string, skills []loadedSkill) error {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return fmt.Errorf("agentwire: create skills dir: %w", err)
 	}
+	dirs := map[string]string{}
 	for _, s := range skills {
-		target := filepath.Join(root, s.Name)
-		if err := os.RemoveAll(target); err != nil {
-			return err
-		}
-		if err := os.Symlink(s.Dir, target); err != nil {
-			return fmt.Errorf("agentwire: link skill %s: %w", s.Name, err)
+		dirs[s.Name] = s.Dir
+	}
+	for name, dir := range dirs {
+		if err := os.Symlink(dir, filepath.Join(root, name)); err != nil {
+			return fmt.Errorf("agentwire: link skill %s: %w", name, err)
 		}
 	}
 	return nil

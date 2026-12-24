@@ -3,9 +3,12 @@ package agentwire
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -208,64 +211,65 @@ func TestSkillStrategies(t *testing.T) {
 		}
 	})
 
-	t.Run("codex home", func(t *testing.T) {
-		rt := injTestRuntime(t)
-		home := t.TempDir()
-		req := StartRequest{Harness: Codex, Binary: "/bin/sh", Home: home, Skills: skills}
-		l, err := rt.prepare(ctx, &req, false)
-		if err != nil {
-			t.Fatalf("prepare: %v", err)
+	bin := t.TempDir()
+	stub(t, bin, "agent", "echo '--skill <path>'")
+	// The home is optional: no harness gets a skill through it.
+	for _, tt := range []struct {
+		h     Harness
+		check func(t *testing.T, l *launch)
+	}{
+		{Codex, func(t *testing.T, l *launch) {
+			injTestSymlinkTo(t, filepath.Join(l.skillRoot, "alpha"), first)
+			injTestSymlinkTo(t, filepath.Join(l.skillRoot, "beta"), second)
+			if !slices.Contains(l.tmp, l.skillRoot) {
+				t.Errorf("the skill root %s stays after the session", l.skillRoot)
+			}
+		}},
+		{OpenCode, openCodeSkillCheck(first, second)},
+		{OpenCode2, openCodeSkillCheck(first, second)},
+		{Pi, func(t *testing.T, l *launch) {
+			if !injTestArgPair(l.args, "--skill", first) || !injTestArgPair(l.args, "--skill", second) {
+				t.Errorf("args = %q, want --skill for each skill", l.args)
+			}
+		}},
+	} {
+		for _, withHome := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s home=%v", tt.h, withHome), func(t *testing.T) {
+				t.Setenv("HOME", t.TempDir())
+				t.Setenv("XDG_CACHE_HOME", t.TempDir())
+				req := StartRequest{Harness: tt.h, Binary: filepath.Join(bin, "agent"), Skills: skills}
+				if withHome {
+					req.Home = t.TempDir()
+				}
+				l, err := injTestRuntime(t).prepare(ctx, &req, false)
+				if err != nil {
+					t.Fatalf("prepare: %v", err)
+				}
+				defer l.cleanup()
+				tt.check(t, l)
+				if l.instructions != "" {
+					t.Errorf("the instructions keep an index: %q", l.instructions)
+				}
+				if withHome {
+					if _, err := os.Lstat(filepath.Join(req.Home, "skills")); !os.IsNotExist(err) {
+						t.Errorf("the home has a skills folder: %v", err)
+					}
+				}
+			})
 		}
-		defer l.cleanup()
-		injTestSymlinkTo(t, filepath.Join(home, "skills", "alpha"), first)
-		injTestSymlinkTo(t, filepath.Join(home, "skills", "beta"), second)
-		if l.instructions != "" {
-			t.Fatalf("codex with Home kept an instruction index: %q", l.instructions)
-		}
-	})
+	}
 
-	t.Run("codex instructions fallback", func(t *testing.T) {
-		rt := injTestRuntime(t)
-		req := StartRequest{Harness: Codex, Binary: "/bin/sh", Skills: skills}
-		l, err := rt.prepare(ctx, &req, false)
+	t.Run("cursor index", func(t *testing.T) {
+		req := StartRequest{Harness: Cursor, Binary: "/bin/sh", Skills: skills}
+		l, err := injTestRuntime(t).prepare(ctx, &req, false)
 		if err != nil {
 			t.Fatalf("prepare: %v", err)
 		}
 		defer l.cleanup()
-		if l.instructions == "" {
-			t.Fatal("codex without Home returned no instruction index")
-		}
-		for _, s := range skills {
-			loaded, err := loadSkills([]Skill{s})
-			if err != nil {
-				t.Fatal(err)
+		for _, want := range []string{"alpha", "beta", "first skill text", "second skill text", filepath.Join(first, "SKILL.md")} {
+			if !strings.Contains(l.instructions, want) {
+				t.Errorf("index does not have %q: %q", want, l.instructions)
 			}
-			name := loaded[0].Name
-			if !strings.Contains(l.instructions, name) {
-				t.Fatalf("index does not name %q: %q", name, l.instructions)
-			}
-			if !strings.Contains(l.instructions, loaded[0].Description) {
-				t.Fatalf("index does not describe %q: %q", name, l.instructions)
-			}
-			if !strings.Contains(l.instructions, filepath.Join(s.Dir, "SKILL.md")) {
-				t.Fatalf("index does not carry the SKILL.md path of %q: %q", name, l.instructions)
-			}
-		}
-	})
-
-	t.Run("opencode home", func(t *testing.T) {
-		rt := injTestRuntime(t)
-		home := t.TempDir()
-		req := StartRequest{Harness: OpenCode, Binary: "/bin/sh", Home: home, Skills: skills}
-		l, err := rt.prepare(ctx, &req, false)
-		if err != nil {
-			t.Fatalf("prepare: %v", err)
-		}
-		defer l.cleanup()
-		injTestSymlinkTo(t, filepath.Join(home, "skills", "alpha"), first)
-		injTestSymlinkTo(t, filepath.Join(home, "skills", "beta"), second)
-		if l.instructions != "" {
-			t.Fatalf("opencode with Home kept an instruction index: %q", l.instructions)
 		}
 	})
 
@@ -282,4 +286,70 @@ func TestSkillStrategies(t *testing.T) {
 			t.Fatalf("index does not tell the agent to read it first: %q", index)
 		}
 	})
+}
+
+// openCodeSkillCheck checks the skill folder in the config content.
+func openCodeSkillCheck(first, second string) func(*testing.T, *launch) {
+	return func(t *testing.T, l *launch) {
+		var cfg struct {
+			Skills struct {
+				Paths []string `json:"paths"`
+			} `json:"skills"`
+		}
+		if err := json.Unmarshal([]byte(l.env["OPENCODE_CONFIG_CONTENT"]), &cfg); err != nil || len(cfg.Skills.Paths) != 1 {
+			t.Fatalf("content %q: %v", l.env["OPENCODE_CONFIG_CONTENT"], err)
+		}
+		injTestSymlinkTo(t, filepath.Join(cfg.Skills.Paths[0], "alpha"), first)
+		injTestSymlinkTo(t, filepath.Join(cfg.Skills.Paths[0], "beta"), second)
+	}
+}
+
+// TestSkillSetDir checks that equal skill sets share one folder, also when
+// two sessions make it at the same time.
+func TestSkillSetDir(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	a, b := Skill{Dir: injTestPlainSkill(t, "a", "x")}, Skill{Dir: injTestPlainSkill(t, "b", "x")}
+	rt := injTestRuntime(t)
+	content := func(skills ...Skill) (string, error) {
+		req := StartRequest{Harness: OpenCode, Binary: "/bin/sh", Skills: skills}
+		l, err := rt.prepare(context.Background(), &req, false)
+		if err != nil {
+			return "", err
+		}
+		return l.env["OPENCODE_CONFIG_CONTENT"], nil
+	}
+
+	const sessions = 8
+	got, errs := make([]string, sessions), make([]error, sessions)
+	var wg sync.WaitGroup
+	for i := range sessions {
+		wg.Go(func() {
+			if i%2 == 0 {
+				got[i], errs[i] = content(a, b)
+			} else {
+				got[i], errs[i] = content(b, a)
+			}
+		})
+	}
+	wg.Wait()
+	for i := range sessions {
+		if errs[i] != nil || got[i] != got[0] {
+			t.Fatalf("session %d: %q, %v, want %q", i, got[i], errs[i], got[0])
+		}
+	}
+	other, err := content(a)
+	if err != nil || other == got[0] {
+		t.Fatalf("another set gives %q, %v", other, err)
+	}
+	var cfg struct {
+		Skills struct{ Paths []string }
+	}
+	if err := json.Unmarshal([]byte(got[0]), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	left, err := os.ReadDir(filepath.Dir(cfg.Skills.Paths[0]))
+	if err != nil || len(left) != 2 {
+		t.Fatalf("the cache has %v, %v, want the two sets", left, err)
+	}
 }

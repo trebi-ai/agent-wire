@@ -29,6 +29,14 @@ type launch struct {
 	// already took as a flag.
 	instructions string
 
+	// skillRoot is the folder that Codex gets as an extra skill root.
+	// skillIndex goes into the instructions when Codex refuses it.
+	skillRoot  string
+	skillIndex string
+
+	// openCode collects the config content of an OpenCode server.
+	openCode OpenCodeContent
+
 	// resume reports the resume form, for drivers that switch protocol methods.
 	resume bool
 }
@@ -91,6 +99,9 @@ func (rt *Runtime) prepare(ctx context.Context, req *StartRequest, resume bool) 
 	}
 	skillIndex, err := rt.applySkills(ctx, req, l)
 	if err != nil {
+		return nil, err
+	}
+	if err := l.applyOpenCodeContent(); err != nil {
 		return nil, err
 	}
 	instructions := joinInstructions(req.Instructions, skillIndex)

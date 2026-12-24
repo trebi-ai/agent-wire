@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -264,6 +265,53 @@ func coaTestStartCodex(t *testing.T, req StartRequest, handler func(*coaTestPeer
 	proto := newCodexProtocol(coaTestRuntime(), req, &launch{})
 	s := wire.NewMemorySession(string(Codex), proto, peer.inW, peer.out, context.Background(), wire.Config{})
 	return peer, s, proto
+}
+
+// TestCodexSkillRoots checks that the skill root goes out before the thread,
+// and that the index goes into the instructions when the server refuses it.
+func TestCodexSkillRoots(t *testing.T) {
+	const method = "skills/extraRoots/set"
+	for _, tt := range []struct {
+		name   string
+		resume string
+		refuse bool
+		want   string
+	}{
+		{name: "start", want: "base"},
+		{name: "resume", resume: "thr_9", want: "base"},
+		{name: "refused", refuse: true, want: "base\n\nthe index"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			peer := coaTestNewPeer(t, func(p *coaTestPeer, m coaTestFrame) {
+				switch {
+				case m.method() != method:
+					coaTestCodexHandshake(p, m)
+				case tt.refuse:
+					p.replyErr(m.m["id"], -32601, "method not found")
+				default:
+					p.reply(m.m["id"], map[string]any{})
+				}
+			})
+			req := StartRequest{Harness: Codex, SessionID: tt.resume, HandshakeTimeout: 2 * time.Second}
+			proto := newCodexProtocol(coaTestRuntime(), req, &launch{instructions: "base", skillRoot: "/skills", skillIndex: "the index"})
+			s := wire.NewMemorySession(string(Codex), proto, peer.inW, peer.out, context.Background(), wire.Config{})
+			coaTestWatch(t, s.Events()).next(EventInit)
+
+			thread := peer.wait(func(f coaTestFrame) bool {
+				if f.method() == method && !reflect.DeepEqual(f.params()["extraRoots"], []any{"/skills"}) {
+					t.Errorf("params %v", f.params())
+				}
+				return f.method() == method || strings.HasPrefix(f.method(), "thread/")
+			})
+			if thread.method() != method {
+				t.Fatalf("%s comes before %s", thread.method(), method)
+			}
+			thread = peer.wait(func(f coaTestFrame) bool { return strings.HasPrefix(f.method(), "thread/") })
+			if got := thread.params()["developerInstructions"]; got != tt.want {
+				t.Errorf("instructions %q, want %q", got, tt.want)
+			}
+		})
+	}
 }
 
 // TestCodexHandshakeAndTurn drives the handshake, the turn status stream, the

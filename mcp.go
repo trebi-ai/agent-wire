@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
 )
@@ -79,13 +80,7 @@ func (rt *Runtime) applyMCPServers(req *StartRequest, l *launch) error {
 		}
 		l.args = append(l.args, CodexMCPArgs(req.MCPServers)...)
 	case OpenCode, OpenCode2:
-		content, err := openCodeConfigContent(req.MCPServers)
-		if err != nil {
-			return err
-		}
-		// The config content is part of the server fingerprint, so servers
-		// injected here never land on a server started for another set.
-		l.env["OPENCODE_CONFIG_CONTENT"] = content
+		l.openCode.Servers = req.MCPServers
 	case Pi:
 		if err := requireHome(Pi, req, "MCP injection"); err != nil {
 			return err
@@ -220,17 +215,60 @@ func codexHeaderEnvVar(server, header string) string {
 	return "AGENTWIRE_MCP_" + clean(server) + "_" + clean(header)
 }
 
-// OpenCodeConfigContent renders the OpenCode config fragment that carries the
-// injected servers: the value of OPENCODE_CONFIG_CONTENT.
-func OpenCodeConfigContent(servers []MCPServer) (string, error) {
-	return openCodeConfigContent(servers)
+// OpenCodeContent is what a session adds to the OpenCode config.
+type OpenCodeContent struct {
+	Servers []MCPServer
+	// SkillPaths are folders that hold skills. On the same skill name, the
+	// last folder wins.
+	SkillPaths []string
 }
 
-// openCodeConfigContent renders the OpenCode config fragment that carries the
-// injected servers.
-func openCodeConfigContent(servers []MCPServer) (string, error) {
+// applyOpenCodeContent adds the collected content to the content of the env. It
+// is part of the server fingerprint, so a session never lands on a server
+// that has another set.
+func (l *launch) applyOpenCodeContent() error {
+	if reflect.ValueOf(l.openCode).IsZero() {
+		return nil
+	}
+	content, err := OpenCodeConfigContent(l.openCode)
+	if err != nil {
+		return err
+	}
+	cfg, err := jsonObject([]byte(l.env["OPENCODE_CONFIG_CONTENT"]))
+	if err != nil {
+		return fmt.Errorf("agentwire: OPENCODE_CONFIG_CONTENT in the session env: %w", err)
+	}
+	own, err := jsonObject([]byte(content))
+	if err != nil {
+		return err
+	}
+	mergeJSON(cfg, own)
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	l.env["OPENCODE_CONFIG_CONTENT"] = string(b)
+	return nil
+}
+
+// mergeJSON sets the members of src in dst. It merges an object that both
+// hold.
+func mergeJSON(dst, src map[string]any) {
+	for k, v := range src {
+		from, ok := v.(map[string]any)
+		to, both := dst[k].(map[string]any)
+		if ok && both {
+			mergeJSON(to, from)
+			continue
+		}
+		dst[k] = v
+	}
+}
+
+// OpenCodeConfigContent renders the value of OPENCODE_CONFIG_CONTENT.
+func OpenCodeConfigContent(o OpenCodeContent) (string, error) {
 	mcp := map[string]any{}
-	for _, s := range servers {
+	for _, s := range o.Servers {
 		if s.Name == "" {
 			continue
 		}
@@ -250,7 +288,14 @@ func openCodeConfigContent(servers []MCPServer) (string, error) {
 			mcp[s.Name] = entry
 		}
 	}
-	b, err := json.Marshal(map[string]any{"mcp": mcp})
+	cfg := map[string]any{}
+	if len(mcp) > 0 {
+		cfg["mcp"] = mcp
+	}
+	if len(o.SkillPaths) > 0 {
+		cfg["skills"] = map[string]any{"paths": o.SkillPaths}
+	}
+	b, err := json.Marshal(cfg)
 	if err != nil {
 		return "", err
 	}
