@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [native/v0.2.13] - 2026-12-25
+
+### Fixed
+
+- `LoadSkills` reads a description of more than one line (`>` and `|`). Before, the skill had the description `>` or `|`.
+- A nested key no longer replaces a top key of the skill frontmatter.
+
 ## [v0.32.0] - 2026-12-25
 
 ### Added

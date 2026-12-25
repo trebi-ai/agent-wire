@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -408,6 +409,30 @@ func TestSessionApprovalDenied(t *testing.T) {
 	}
 	if err := s.Close(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestLoadSkillsDescription checks the frontmatter that the catalog gives.
+func TestLoadSkillsDescription(t *testing.T) {
+	for _, tt := range []struct{ name, front, want string }{
+		{"folded", "description: >\n  Ship a\n  release.\nallowed-tools: bash, read", "Ship a release."},
+		{"literal", "description: |\n  Ship a\n  release.\nallowed-tools: bash, read", "Ship a\nrelease."},
+		{"nested key", "description: Ship.\nmetadata:\n  description: other\nallowed-tools: bash, read", "Ship."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(dir+"/SKILL.md", []byte("---\nname: deploy\n"+tt.front+"\n---\nbody"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			catalog, err := LoadSkills([]agentwire.Skill{{Dir: dir}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := catalog.Skills[0]
+			if s.Name != "deploy" || s.Description != tt.want || !slices.Equal(s.AllowedTools, []string{"bash", "read"}) {
+				t.Fatalf("skill = %+v, want the description %q", s, tt.want)
+			}
+		})
 	}
 }
 

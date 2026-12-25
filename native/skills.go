@@ -41,7 +41,7 @@ func LoadSkills(skills []agentwire.Skill) (SkillCatalog, error) {
 		if err != nil {
 			return out, fmt.Errorf("native: skill %s: %w", s.Name, err)
 		}
-		front := parseFrontmatter(string(body))
+		front := agentwire.SkillFrontmatter(string(body))
 		name := s.Name
 		if name == "" {
 			name = front["name"]
@@ -133,29 +133,4 @@ var activateSpec = ToolSpec{
 	Description: "Load the full SKILL.md of one skill. Activate a skill before you work in its task area.",
 	InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"The skill name"}},"required":["name"]}`),
 	Annotations: Annotations{ReadOnly: true, Kind: agentwire.ToolRead},
-}
-
-// parseFrontmatter reads the leading YAML frontmatter block of a document
-// into a flat string map. Values stay unquoted strings; the skill
-// frontmatter carries no nesting.
-func parseFrontmatter(text string) map[string]string {
-	out := map[string]string{}
-	lines := strings.Split(text, "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
-		return out
-	}
-	for _, line := range lines[1:] {
-		if strings.TrimSpace(line) == "---" {
-			break
-		}
-		idx := strings.Index(line, ":")
-		if idx < 0 {
-			continue
-		}
-		key := strings.TrimSpace(line[:idx])
-		val := strings.TrimSpace(line[idx+1:])
-		val = strings.Trim(val, `"'`)
-		out[key] = val
-	}
-	return out
 }
