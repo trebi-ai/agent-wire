@@ -103,20 +103,20 @@ func TestSkillFrontmatterParser(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := parseFrontmatter(tt.text)
+			got := SkillFrontmatter(tt.text)
 			if !tt.lenient && len(got) != len(tt.want) {
-				t.Fatalf("parseFrontmatter = %v, want %v", got, tt.want)
+				t.Fatalf("SkillFrontmatter = %v, want %v", got, tt.want)
 			}
 			for k, want := range tt.want {
 				if got[k] != want {
-					t.Fatalf("parseFrontmatter[%q] = %q, want %q", k, got[k], want)
+					t.Fatalf("SkillFrontmatter[%q] = %q, want %q", k, got[k], want)
 				}
 			}
 		})
 	}
 	// A document with no frontmatter yields no keys.
-	if got := parseFrontmatter("# just a body\n"); len(got) != 0 {
-		t.Fatalf("parseFrontmatter without a block = %v, want empty", got)
+	if got := SkillFrontmatter("# just a body\n"); len(got) != 0 {
+		t.Fatalf("SkillFrontmatter without a block = %v, want empty", got)
 	}
 }
 

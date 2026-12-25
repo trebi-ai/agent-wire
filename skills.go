@@ -121,7 +121,7 @@ func loadSkills(skills []Skill) ([]loadedSkill, error) {
 		if err != nil {
 			return nil, fmt.Errorf("agentwire: skill %s: %w", s.Dir, err)
 		}
-		front := parseFrontmatter(string(text))
+		front := SkillFrontmatter(string(text))
 		name := s.Name
 		if name == "" {
 			name = front["name"]
@@ -237,11 +237,10 @@ func linkSkills(root string, skills []loadedSkill) error {
 	return nil
 }
 
-// parseFrontmatter reads the leading YAML frontmatter block of a document. It
-// supports the subset SKILL.md files use: flat `key: value` pairs, quoted
-// values, and the `>`/`|` block scalars that multi-line descriptions need.
-// Nested mappings are skipped rather than mis-parsed.
-func parseFrontmatter(text string) map[string]string {
+// SkillFrontmatter reads the leading YAML frontmatter block of a SKILL.md
+// file. It reads flat `key: value` pairs, quoted values, and `>` and `|`
+// block text. It skips a nested mapping. Text with no block gives no keys.
+func SkillFrontmatter(text string) map[string]string {
 	out := map[string]string{}
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
